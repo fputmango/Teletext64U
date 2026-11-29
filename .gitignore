@@ -8,6 +8,7 @@
 !LICENSE
 !THIRD-PARTY-NOTICES
 !SERVICES.md
+!TTI.md
 
 # Allowed to publish
 !/docs/
@@ -36,6 +37,7 @@
 !/PetsciiProxy/nosnews.go
 !/PetsciiProxy/nostt.go
 !/PetsciiProxy/orf.go
+!/PetsciiProxy/rai_stub.go
 !/PetsciiProxy/rtp.go
 !/PetsciiProxy/rtp_glyphs.go
 !/PetsciiProxy/srg.go
@@ -44,7 +46,9 @@
 !/PetsciiProxy/telegazeta_glyphs.go
 !/PetsciiProxy/telegazeta.go
 !/PetsciiProxy/teletekstarchief.go
+!/PetsciiProxy/textavarp.go
 !/PetsciiProxy/tti.go
+!/PetsciiProxy/ttiout.go
 !/PetsciiProxy/ttxweb.go
 !/PetsciiProxy/ud.go
 !/PetsciiProxy/wdr.go

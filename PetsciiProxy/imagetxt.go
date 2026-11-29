@@ -1,17 +1,24 @@
 // --- Image to Teletext data conversion ---
 //
 // Currently used by:
-// - mtvatxt.go, serves GIF-images
-// - telegazeta.go, serves PNG-images
-// - atresmedia.go, serves PNG-images
-// - rtp.go, serves PNG-images
+// - mtvatxt.go
+// - telegazeta.go
+// - atresmedia.go
+// - rtp.go
+// - raifp.go
 //
-// Each cell in the image has the same size, and consits of 2 colours. Each cell can be recognised exactly:
+// Each cell in the image has the same size, and consists of 2 colours. Each cell can be recognised exactly:
 //   - text characters through a glyph table (see the specific <station>_glyphs.go files)
-//   - mosaics are not in there; the are detected by sampling their 2x3 blocks
+//   - mosaics are not in there; they are detected by sampling their 2x3 blocks
 //   - double height characters by reading the cell over two rows, taking every other pixel line
 //   - double width characters by reading two cells, taking every other pixel column
 //   - double size characters by doing both
+//
+// Encoding (encodeRow): control codes go in blank cells where possible. When a colour code has no free cell:
+//   - Black + New Background tricks, and solid runs as a background instead of full blocks
+//   - Hold Mosaics for a colour change inside a repeated mosaic graphic
+// Each row is encoded with and without Hold Mosaics; imgTxtRenderRow renders it the way Teletext64U does and imgTxtRowMismatches
+// picks the version closest to the image.
 //
 // Note:
 // - Double width and double size are Teletext level 2.5 spec; I currently support level 1.5, which is the default level for
@@ -563,6 +570,9 @@ type imgTxtEncoder struct {
 	dh     bool
 	free   []int // blank cells since the last character or control code, usable for control codes
 	nbAt   int   // last New Background placed among the free cells: cells before it can't take colour codes
+
+	useHold bool // may use Hold Mosaics for a colour change inside a mosaic graphic (see holdColourChange)
+	hold    bool // Hold Mosaics is on
 }
 
 // control codes needed before a character
@@ -571,9 +581,22 @@ type imgTxtCodes struct {
 	fgKeepBg          []byte // foreground code needed when the background isn't changed (no room)
 }
 
-// put control codes in blank cells if possible
+// encodes a row twice, without and with Hold Mosaics, and keeps the one that looks most like the cells in the image. Hold Mosaics can
+// keep a mosaic that would otherwise be lost to its colour code, but it also changes every later control code cell of the row: they
+// show the held character instead of a space.
+// note: the comparison makes sure it is only used when the row gets better
 func (p *imgTxtProfile) encodeRow(cells []imgTxtCell) []byte {
-	e := &imgTxtEncoder{out: bytes.Repeat([]byte{' '}, imgTxtCols), fg: 7, nbAt: -1}
+	plain := p.encodeRowWith(cells, false)
+	held := p.encodeRowWith(cells, true)
+	if !bytes.Equal(plain, held) && imgTxtRowMismatches(held, cells) < imgTxtRowMismatches(plain, cells) {
+		return held
+	}
+	return plain
+}
+
+// put control codes in blank cells if possible
+func (p *imgTxtProfile) encodeRowWith(cells []imgTxtCell, useHold bool) []byte {
+	e := &imgTxtEncoder{out: bytes.Repeat([]byte{' '}, imgTxtCols), fg: 7, nbAt: -1, useHold: useHold}
 	for i := 0; i < len(cells); i++ {
 		c := cells[i]
 		if c.kind != imgCellSolid && c.kind != imgCellUnknown {
@@ -587,7 +610,7 @@ func (p *imgTxtProfile) encodeRow(cells []imgTxtCell) []byte {
 		case u == e.bg:
 			e.free = append(e.free, i)
 		// Mosaic mode in this colour and no text on it follows?
-		case e.mosaic && !e.sep && u == e.fg && !imgTxtTextOnRun(cells, i, u):
+		case e.mosaic && !e.sep && u == e.fg && !imgTxtTextOnRun(cells, i, u) && !imgTxtMosaicOnRun(cells, i, u, e.bg):
 			e.out[i] = 0x7F // write full block
 			e.free = e.free[:0]
 		// part of a mosaic graphic, or the background returns after it?
@@ -595,18 +618,29 @@ func (p *imgTxtProfile) encodeRow(cells []imgTxtCell) []byte {
 			e.put(i, imgTxtCell{kind: imgCellMosaic, fg: u, bg: e.bg, ch: 0x3F, dh: c.dh}, false)
 		// foreground already has this colour?
 		case u == e.fg && u != 0:
-			e.out[i] = TCC_NEW_BACKGROUND // New Background alone switches the background here
+			e.out[i] = TCC_NEW_BACKGROUND
 			e.bg = u
 			e.nbAt = i
+		// a single black cell, directly followed by a run of another colour and a free cell before it? A black background doesn't change the foreground,
+		// so the colour code of that run can go in the free cell before the black cell, and its New Background in the first cell of the run.
+		case u == 0 && e.blackThenRun(cells, i):
+			v := cells[i+1].bg
+			e.out[e.free[len(e.free)-1]] = e.colourCode(v, e.mosaic) // put the colour code in the free cell before the black cell
+			e.out[i] = TCC_BLACK_BACKGROUND
+			e.out[i+1] = TCC_NEW_BACKGROUND // and New Background in the first cell of the run
+			e.fg, e.bg = v, v
+			e.nbAt = i + 1
+			e.free = e.free[:0]
+			i++
 		// black?
 		case u == 0:
-			e.out[i] = TCC_BLACK_BACKGROUND // Black Background alone switches the background here
+			e.out[i] = TCC_BLACK_BACKGROUND
 			e.bg = 0
 			e.free = e.free[:0]
 		// other colour with a free cell before it?
 		case len(e.free) > 0:
-			e.out[e.free[len(e.free)-1]] = e.colourCode(u, e.mosaic) // apply colour code in prev.  cell
-			e.out[i] = TCC_NEW_BACKGROUND                            // and New Background here
+			e.out[e.free[len(e.free)-1]] = e.colourCode(u, e.mosaic) // put colour code in prev cell
+			e.out[i] = TCC_NEW_BACKGROUND
 			e.fg, e.bg = u, u
 			e.free = e.free[:0]
 		// // no free cell, but next one has the same colour?
@@ -625,8 +659,20 @@ func (p *imgTxtProfile) encodeRow(cells []imgTxtCell) []byte {
 	return e.out
 }
 
-// tells if a run of solid cells in colour u is followed by text on that colour. Then the run is the start of that
-// background, and is better written as a background change than as full mosaic blocks.
+// tells if black cell i is followed directly by a run of another colour that becomes a background change, and if there is a free cell
+// before i to put the colour code of that run in. The free cell must be after the last New Background among the free cells: a colour
+// code before it would change the colour that New Background gives.
+func (e *imgTxtEncoder) blackThenRun(cells []imgTxtCell, i int) bool {
+	if len(e.free) == 0 || e.free[len(e.free)-1] <= e.nbAt || i+1 >= len(cells) {
+		return false
+	}
+	next := cells[i+1]
+	v := next.bg
+	return next.kind == imgCellSolid && v != 0 && v != e.fg && !imgTxtSolidIsMosaic(cells, i+1, v, 0)
+}
+
+// tells if a run of solid cells in colour u is followed by text on that colour. Then the run is the start of that background, and is
+// better written as a background change than as full mosaic blocks.
 func imgTxtTextOnRun(cells []imgTxtCell, i int, u byte) bool {
 	j := i + 1
 	for j < len(cells) && cells[j].kind == imgCellSolid && cells[j].bg == u {
@@ -635,9 +681,34 @@ func imgTxtTextOnRun(cells []imgTxtCell, i int, u byte) bool {
 	return j < len(cells) && cells[j].kind == imgCellText && cells[j].bg == u
 }
 
-// this decides if a run of solid cells in colour u is better written as full mosaic blocks than as a background change.
-// That's the case when the run belongs to a mosaic graphic in that colour, or when the current background returns right
-// after it. Note: a background change would then need codes before and after the run, a mosaic colour only before it.
+// tells if a run of solid cells in colour u is followed by mosaics in colour u and a colour other than the current background bg.
+// Then u becomes their background: written as full blocks, every mosaic after it would need a colour code. Also when the run is
+// followed by solid cells of another colour.
+// Examples: MTVA 450: white box, then the yellow box. RAI 362 ultim'ora: blue cells, then yellow mosaics on blue.
+func imgTxtMosaicOnRun(cells []imgTxtCell, i int, u, bg byte) bool {
+	for j := i + 1; j < len(cells); j++ {
+		c := cells[j]
+		switch c.kind {
+		case imgCellSolid:
+			if c.bg == u {
+				continue
+			}
+			// another colour: as full blocks, its colour code would take the place of its first cell
+			return c.bg != bg
+		case imgCellMosaic:
+			return (c.bg == u || c.fg == u) && c.fg != bg && c.bg != bg
+		case imgCellSeparated:
+			return c.bg == u && c.fg != bg
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+// this decides if a run of solid cells in colour u is better written as full mosaic blocks than as a background change. We see that
+// when the run belongs to a mosaic graphic in that colour, or when the current background returns right after it.
+// Note: a background change would then need codes before and after the run, a mosaic colour only before it.
 func imgTxtSolidIsMosaic(cells []imgTxtCell, i int, u, bg byte) bool {
 	for j := i + 1; j < len(cells); j++ {
 		c := cells[j]
@@ -764,6 +835,9 @@ func (e *imgTxtEncoder) put(i int, c imgTxtCell, nextIsMosaic bool) {
 			e.free = append(e.free, i)
 			return
 		}
+		if e.holdColourChange(i, c, codes) {
+			return
+		}
 		// No room for the colour code: it takes the place of this character
 		e.apply(codes.fg[0])
 		e.out[i] = codes.fg[0]
@@ -787,6 +861,166 @@ func (e *imgTxtEncoder) put(i int, c imgTxtCell, nextIsMosaic bool) {
 		e.out[i] = imgTxtMosaicChar(c.ch)
 	}
 	e.free = e.free[:0]
+}
+
+// with Hold Mosaics on, a control code cell shows the held mosaic character instead of a space, in the colour before the code. When mosaic
+// character c needs a colour code and there is no free cell, but the cells before it repeat the same mosaic character, the colour code can
+// take the place of the last of them, and Hold Mosaics (if not on yet) the place of the one before. Both then show that same character,
+// so nothing changes on screen and c itself is kept.
+// Example: RAI 568, row 4 blue film strip 7B 7B 7B 7B 7B, then a yellow 7B:  ... 7B 1E 7B 13 7B  instead of  ... 7B 7B 7B 13 (lost)
+func (e *imgTxtEncoder) holdColourChange(i int, c imgTxtCell, codes imgTxtCodes) bool {
+	if !e.useHold || !e.mosaic || (c.kind != imgCellMosaic && c.kind != imgCellSeparated) ||
+		len(codes.fg) != 1 || len(codes.bg) > 0 || len(codes.size) > 0 || len(codes.sep) > 0 {
+		return false
+	}
+	need := 3 // Character to hold, Hold Mosaics and the colour code
+	if e.hold {
+		need = 2
+	}
+	if i < need {
+		return false
+	}
+	m := e.out[i-1]
+	if m == ' ' || !imgTxtIsMosaicByte(m) {
+		return false
+	}
+	for k := i - need; k < i-1; k++ {
+		if e.out[k] != m {
+			return false
+		}
+	}
+	if !e.hold {
+		e.out[i-2] = TCC_HOLD_MOSAICS
+		e.hold = true
+	}
+	e.out[i-1] = codes.fg[0]
+	e.apply(codes.fg[0])
+	e.out[i] = imgTxtMosaicChar(c.ch)
+	e.free = e.free[:0]
+	return true
+}
+
+// mosaic characters: 0x20-0x3F and 0x60-0x7F (0x40-0x5F is text)
+func imgTxtIsMosaicByte(b byte) bool {
+	return (b >= 0x20 && b <= 0x3F) || (b >= 0x60 && b <= 0x7F)
+}
+
+// --- Checking an encoded row ---
+
+// what a decoder shows in a cell: a text character, or six sextants with their colours (space or solid cell is six times the background colour)
+type imgTxtShown struct {
+	text   bool
+	ch     byte
+	fg, bg byte
+	sep    bool
+	px     [6]byte
+}
+
+func imgTxtShownMosaic(bits, fg, bg byte, sep bool) imgTxtShown {
+	s := imgTxtShown{sep: sep && bits != 0}
+	for k := 0; k < 6; k++ {
+		if bits&(1<<k) != 0 {
+			s.px[k] = fg
+		} else {
+			s.px[k] = bg
+		}
+	}
+	return s
+}
+
+func imgTxtShownText(ch, fg, bg byte) imgTxtShown {
+	if ch == ' ' {
+		return imgTxtShownMosaic(0, fg, bg, false)
+	}
+	return imgTxtShown{text: true, ch: ch, fg: fg, bg: bg}
+}
+
+// shows an encoded row like Teletext64U does in process_page_byte: colour and mode codes are set-after, Black and New Background set-at;
+// with Hold Mosaics on, a control code cell in mosaic mode shows the held character (the last mosaic character, a space included) in
+// the colours of that cell, otherwise a space; Release Mosaics shows a space.
+func imgTxtRenderRow(out []byte) []imgTxtShown {
+	shown := make([]imgTxtShown, len(out))
+	fg, bg := byte(7), byte(0)
+	mosaic, sep, hold := false, false, false
+	held, heldSep := byte(' '), false
+	for i, b := range out {
+		if b < 0x20 {
+			newFg, newMosaic := fg, mosaic
+			switch {
+			case b <= 0x07:
+				newFg, newMosaic = b, false
+			case b >= 0x10 && b <= 0x17:
+				newFg, newMosaic = b-0x10, true
+			case b == TCC_BLACK_BACKGROUND:
+				bg = 0
+			case b == TCC_NEW_BACKGROUND:
+				bg = fg
+			case b == TCC_CONTINUOUS_MOSAICS:
+				sep = false
+			case b == TCC_SEPERATED_MOSAICS:
+				sep = true
+			case b == TCC_HOLD_MOSAICS:
+				hold = true
+			case b == TCC_RELEASE_MOSAICS:
+				hold = false
+			}
+			if hold && mosaic && b != TCC_RELEASE_MOSAICS && held != ' ' {
+				shown[i] = imgTxtShownMosaic((held&0x1F)|(held&0x40)>>1, fg, bg, heldSep)
+			} else {
+				shown[i] = imgTxtShownMosaic(0, fg, bg, false)
+			}
+			fg, mosaic = newFg, newMosaic
+			continue
+		}
+		if mosaic && imgTxtIsMosaicByte(b) {
+			held, heldSep = b, sep
+			shown[i] = imgTxtShownMosaic((b&0x1F)|(b&0x40)>>1, fg, bg, sep)
+			continue
+		}
+		if !mosaic {
+			held = ' '
+		}
+		shown[i] = imgTxtShownText(b, fg, bg)
+	}
+	return shown
+}
+
+// what the image shows in a cell, in the same form as imgTxtRenderRow; false for a cell that wasn't recognised
+func imgTxtCellShown(c imgTxtCell) (imgTxtShown, bool) {
+	switch c.kind {
+	case imgCellSolid:
+		return imgTxtShownMosaic(0, c.bg, c.bg, false), true
+	case imgCellText:
+		return imgTxtShownText(c.ch, c.fg, c.bg), true
+	case imgCellMosaic:
+		return imgTxtShownMosaic(c.ch, c.fg, c.bg, false), true
+	case imgCellSeparated:
+		return imgTxtShownMosaic(c.ch, c.fg, c.bg, true), true
+	}
+	return imgTxtShown{}, false
+}
+
+// counts the cells where the encoded row doesn't look like the image
+func imgTxtRowMismatches(out []byte, cells []imgTxtCell) int {
+	shown := imgTxtRenderRow(out)
+	n := 0
+	for i, c := range cells {
+		want, ok := imgTxtCellShown(c)
+		if !ok {
+			continue
+		}
+		got := shown[i]
+		if want.text != got.text {
+			n++
+		} else if want.text {
+			if want.ch != got.ch || want.fg != got.fg || want.bg != got.bg {
+				n++
+			}
+		} else if want.px != got.px || want.sep != got.sep {
+			n++
+		}
+	}
+	return n
 }
 
 // updates encoder state for a control code

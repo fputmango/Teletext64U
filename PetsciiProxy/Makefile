@@ -2,7 +2,7 @@ BINARY_NAME=petsciiproxy
 
 dev:
 	rm -f dist/*
-	GOOS=darwin GOARCH=arm64 go build -o ./dist/${BINARY_NAME}-mac-silicon .
+	GOOS=darwin GOARCH=arm64 go build -tags raifp -o ./dist/${BINARY_NAME}-mac-silicon .
 
 build:	
 	GOOS=darwin GOARCH=arm64 go build -o ./dist/${BINARY_NAME}-mac-silicon .
@@ -16,15 +16,25 @@ build:
 # Upload to Development 
 release-dev:
 	@if [ -z "$(VPS_IP)" ]; then echo "Error: VPS_IP is not set!"; exit 1; fi
-	GOOS=linux GOARCH=amd64 go build -o ${BINARY_NAME}-dev .
+	GOOS=linux GOARCH=amd64 go build -tags raifp -o ${BINARY_NAME}-dev .
 	scp ${BINARY_NAME}-dev $(VPS_USER)@$(VPS_IP):/tmp/${BINARY_NAME}-dev
 	ssh $(VPS_USER)@$(VPS_IP) "mv /tmp/${BINARY_NAME}-dev /usr/local/bin/${BINARY_NAME}-dev && chmod +x /usr/local/bin/${BINARY_NAME}-dev && systemctl restart c64proxy-dev"
 	rm ${BINARY_NAME}-dev
 
-# Upload to Production
+# Upload to Development (Giancarlo's RAI version)
+release-rai-dev:
+	@if [ -z "$(VPS_IP)" ]; then echo "Error: VPS_IP is not set!"; exit 1; fi
+	GOOS=linux GOARCH=amd64 go build -tags rai -o ${BINARY_NAME}-dev .
+	GOOS=linux GOARCH=amd64 go build -o CnvPng2Raw-dev "01 - cnvPNG2RAW/src/cnvPNG2RAW.go" "01 - cnvPNG2RAW/src/patternTeletextRAI.go"
+	scp ${BINARY_NAME}-dev $(VPS_USER)@$(VPS_IP):/tmp/${BINARY_NAME}-dev
+	scp CnvPng2Raw-dev $(VPS_USER)@$(VPS_IP):/tmp/CnvPng2Raw-dev
+	ssh $(VPS_USER)@$(VPS_IP) "mv /tmp/${BINARY_NAME}-dev /usr/local/bin/${BINARY_NAME}-dev && chmod +x /usr/local/bin/${BINARY_NAME}-dev && mkdir -p /var/lib/c64proxy-dev && mv /tmp/CnvPng2Raw-dev /var/lib/c64proxy-dev/CnvPng2Raw && chmod +x /var/lib/c64proxy-dev/CnvPng2Raw && systemctl restart c64proxy-dev"
+	rm ${BINARY_NAME}-dev CnvPng2Raw-dev
+
+# Upload to Production (with Frank's RAI test)
 release-prod:
 	@if [ -z "$(VPS_IP)" ]; then echo "Error: VPS_IP is not set!"; exit 1; fi
-	GOOS=linux GOARCH=amd64 go build -o ${BINARY_NAME}-prod .
+	GOOS=linux GOARCH=amd64 go build -tags raifp -o ${BINARY_NAME}-prod .
 	scp ${BINARY_NAME}-prod $(VPS_USER)@$(VPS_IP):/tmp/${BINARY_NAME}-prod
 	ssh $(VPS_USER)@$(VPS_IP) "mv /tmp/${BINARY_NAME}-prod /usr/local/bin/${BINARY_NAME}-prod && chmod +x /usr/local/bin/${BINARY_NAME}-prod && systemctl restart c64proxy-prod"
 	rm ${BINARY_NAME}-prod

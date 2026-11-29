@@ -118,8 +118,11 @@ func zdftextGetTeletexPage(pageNr string, zdfStation string, dirStation string) 
 		return false
 	}
 	if resp.StatusCode != 200 {
+		resp.Body.Close()
 		fmt.Println(">>err: unexpected status:", resp.StatusCode)
-		return true
+		// a server error (5xx) means ZDF itself is down: report it as not reachable, so the station gets the offline backoff
+		// (retried once every stationRecheckInterval) instead of being fetched on every request. Other codes (404) are page problems.
+		return resp.StatusCode < 500
 	}
 	bodyBytes, _ := io.ReadAll(resp.Body)
 	body := string(bodyBytes)

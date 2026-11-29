@@ -40,6 +40,8 @@ Teletext 64 Ultimate has its own dedicated server at petsciiproxy.nl, so you don
 |Telegazeta TVP 1, 2, 3, Kultura, Historia, Sport and Polonia |Poland |
 |Antena 3 & laSexta |Spain |
 |RTP Teletexto |Portugal |
+|CRYPTEXT |USA |
+|RÚV Textavarp |Iceland |
 
 **Screenshots of every service can be found here: [overview](SERVICES.md)**
  
@@ -56,7 +58,7 @@ It uses the same internet feed as the mobile apps and websites. To make it feel 
 Although the C64U has excellent networking capabilities, it unfortunately is restricted to HTTP. That does not bring us very far with basically every site running secure HTTPS these days. So I wrote a PetsciiProxy program for PC/Mac/Linux/.. that handles the secure HTTPS connections.
 
 ## Feature list
-- Auto 60 second refresh - always have the latest news on you screen, handy if you have your C64 hooked up to a separate screen; refresh time can be adjusted to your liking.
+- Auto refresh - always have the latest news on your screen, handy if you have your C64 hooked up to a separate screen; refresh time can be adjusted to your liking.
 - Fastext support via function keys - resembling the red, green, yellow and cyan quick access keys from the TV-remote.
 - Two custom hand crafted 6x6 pixel character sets (thin & bold) - this leaves room for 1 pixel row of background color at the top and bottom of each character. This leads to a much better overall looking teletext screen imo.
 - Switch between the thin and bold fonts on the fly.

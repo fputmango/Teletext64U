@@ -7,6 +7,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 station menu layout, 2 columns
  - MENU_HEADER:		language group label
  - MENU_FOLDER:		shows the first part (till the 1st space) of the station name
+									if the name is longer than 13 characters: till the 2nd space
 									the number tells how many stations are in the submenu
  - MENU_STATION:		station name, directly selectable
  
@@ -33,7 +34,8 @@ Edit/add new station: always edit this file, txtlib.c and txtlib.h
 	ITEM(MENU_STATION(STATION_TEEFAX, KEY_T)) \
 	ITEM(MENU_STATION(STATION_CHUNKYTEXT, KEY_C)) \
 	ITEM(MENU_STATION(STATION_SPARK, KEY_S)) \
-	ITEM(MENU_FOLDER(STATION_WEBFAX1, 2, KEY_W))
+	ITEM(MENU_FOLDER(STATION_WEBFAX1, 2, KEY_W)) \
+	ITEM(MENU_STATION(STATION_CRYPTEXT, KEY_C))
 
 #define MENU_RIGHT(ITEM) \
 	ITEM(MENU_HEADER(3)) \
@@ -41,6 +43,7 @@ Edit/add new station: always edit this file, txtlib.c and txtlib.h
 	ITEM(MENU_STATION(STATION_SVTTEXT, KEY_S)) \
 	ITEM(MENU_STATION(STATION_YLETEKSTITV, KEY_Y)) \
 	ITEM(MENU_STATION(STATION_HBNTEKSTITV, KEY_H)) \
+	ITEM(MENU_STATION(STATION_TEXTAVARP, KEY_T)) \
 	ITEM(MENU_HEADER(4)) \
 	ITEM(MENU_STATION(STATION_BMN1, KEY_B)) \
 	ITEM(MENU_STATION(STATION_MTVATEXT, KEY_M)) \
@@ -51,6 +54,11 @@ Edit/add new station: always edit this file, txtlib.c and txtlib.h
 	ITEM(MENU_STATION(STATION_ANTENA3, KEY_A)) \
 	ITEM(MENU_STATION(STATION_LASEXTA, KEY_L)) \
 	ITEM(MENU_STATION(STATION_RTP, KEY_R))
+// RAI is not in the public release yet
+#define MENU_RAI(ITEM) \
+	ITEM(MENU_STATION(STATION_RAI, KEY_R)) \
+	ITEM(MENU_FOLDER(STATION_RAI_ALTO_ADIGE, 10, KEY_A)) \
+	ITEM(MENU_FOLDER(STATION_RAI_MARCHE, 11, KEY_M))
 
 #define MENU_HEADER(number)								(number), 0, 0
 #define MENU_STATION(station, key)				(station), 1, (key)
@@ -67,5 +75,11 @@ enum {
 	MENU_ROWS = (MENU_COL1_COUNT > MENU_COL2_COUNT ? MENU_COL1_COUNT : MENU_COL2_COUNT),
 	MENU_HEIGHT = MENU_ROWS + 1		// window height: number of rows between borders + 1
 };
+
+// Compile time check: a folder window must fit inside the main window (menu_choose(),txtlib.c). A bigger folder would
+// draw outside the screen and crash the program (negative array size if a folder is too big). Split it into two folders.
+#define FITS_OF(station, count, key)	&& ((count) <= MENU_HEIGHT - 2)
+#define AS_FITS(item)	FITS_OF(item)
+typedef char menu_folders_fit_in_window[(1 MENU_LEFT(AS_FITS) MENU_RIGHT(AS_FITS)) ? 1 : -1];
 
 #endif

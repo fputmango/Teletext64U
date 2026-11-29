@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -88,8 +90,58 @@ func ardtextHasNextSubpage(page string, subpage string) int {
 	return subpageNumber
 }
 
+// client for ardtextPageExists: does not follow redirects, so the redirect itself can be seen
+var ardRedirectClient = &http.Client{
+	Timeout:       10 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+// ardtextPageExists reports whether a page exists. For a page that does not exist, page_only.php returns the next existing page
+// (for every subpage number), but index.php answers with a redirect to that page: index.php?page=257 -> 302 -> index.php?page=258.
+// Only the status and the Location header are used; the body (about 125 KB for an existing page) is not read.
+// When the check itself fails, the page is assumed to exist, so the normal fetch decides.
+func ardtextPageExists(page string) bool {
+	req, err := http.NewRequest("GET", "https://www.ard-text.de/index.php?page="+page, nil)
+	if err != nil {
+		return true
+	}
+	req.Header.Set("User-Agent", imgTxtUserAgent)
+	resp, err := ardRedirectClient.Do(req)
+	if err != nil {
+		return true
+	}
+	resp.Body.Close()
+	if resp.StatusCode < 300 || resp.StatusCode > 399 {
+		return true
+	}
+	// redirected: the page exists only if the redirect points to the same page number
+	target := resp.Header.Get("Location")
+	i := strings.Index(target, "page=")
+	if i < 0 {
+		return false
+	}
+	target = target[i+len("page="):]
+	if j := strings.IndexByte(target, '&'); j >= 0 {
+		target = target[:j]
+	}
+	return target == page
+}
+
 func ardtextGetTeletexPage(pageNr string) bool {
 	parts := strings.Split(pageNr, "-")
+
+	// only checked for the first subpage: the other subpages are reached through its "next subpage" link
+	if parts[1] == "0" && !ardtextPageExists(parts[0]) {
+		fmt.Println("ARD-TEXT: page", parts[0], "does not exist (ARD redirects it to another page)")
+		// remove copies saved before this check existed, otherwise they would still be served
+		if old, _ := filepath.Glob(filepath.Join(DirARD, parts[0]+"-*")); len(old) > 0 {
+			for _, f := range old {
+				os.Remove(f)
+			}
+		}
+		return true
+	}
+
 	url := fmt.Sprintf("https://www.ard-text.de/page_only.php?page=%s&sub=%s", parts[0], parts[1])
 	logFetchingPage(url)
 	resp, err := http.Get(url)

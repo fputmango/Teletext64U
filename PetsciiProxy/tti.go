@@ -1,7 +1,7 @@
 // --- TTI file parser ---
 //
 // A lot of services use the TTI format to store Teletext pages:
-// CEEFAX, TEEFAX, ChunkyText, Webfax 1 & 2, Spark, HBN Tekksti-TV, BMN1 Bollentekst and
+// CEEFAX, TEEFAX, ChunkyText, Webfax 1 & 2, Spark, HBN Tekksti-TV, BMN1 Bollentekst, CRYPTEXT and
 // Teletext 64's own Users Guide as a Teletext service.
 //
 // Copyright (C) 2026 Frank Putman
@@ -301,6 +301,55 @@ func bmn1GetTeletexPage(pageNr string) bool {
 
 	output = append(output, []byte("</pre>")...)
 	savePage(DirBMN1, pageNr, output)
+	return true
+}
+
+// --- CRYPTEXT ---
+//
+// Available pages list: https://cryptext-nine.vercel.app/api/pages
+
+func cryptextGetTeletexPage(pageNr string) bool {
+	parts := strings.Split(pageNr, "-")
+	url := fmt.Sprintf("https://cryptext-nine.vercel.app/api/page?n=%s&format=tti", parts[0])
+	logFetchingPage(url)
+	resp, err := http.Get(url)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != 200 {
+		fmt.Println("HTTP Error: Could not retrieve page", pageNr, "Status:", resp.StatusCode)
+		// a server error (5xx) means the service itself is down: not reachable, so the station gets the offline backoff
+		return resp.StatusCode < 500
+	}
+
+	ftl = nil
+	rows, nav := parseTTIRows(resp.Body, parts[0], parts[1], false)
+	ps, ns, ct := getPrevNextSubpage(parts[0], nav)
+
+	var output []byte
+	output = fmt.Appendf(output, "pn=p_\npn=n_\n%v%v%v", ps, ns, ct)
+	if len(ftl) >= 4 {
+		output = fmt.Appendf(output, "ftl=%s\nftl=%s\nftl=%s\nftl=%s\n", ftl[0], ftl[1], ftl[2], ftl[3])
+	}
+	output = append(output, "<pre>"...)
+
+	rows[0][0] = ' '
+	copy(rows[0][1:], fmt.Sprintf("    \x07%s\x02CRYPTEXT%s", parts[0], getTTXDate()))
+
+	// We need the fastext labels on row 24, not on 23
+	// before swap:
+	// 	Weather  Quakes   Money    Page 666
+	// 	CRYPTEXT live public dataupd 06:17 ET
+	rows[23], rows[24] = rows[24], rows[23]
+
+	for _, r := range rows {
+		output = append(output, r...)
+	}
+
+	output = append(output, []byte("</pre>")...)
+	savePage(DirCRYPTEXT, pageNr, output)
 	return true
 }
 

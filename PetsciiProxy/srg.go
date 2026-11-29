@@ -65,7 +65,7 @@ func srgGetTeletexPage(pageNr string, channel string, dirStation string) bool {
 	url := fmt.Sprintf("https://api.teletext.ch/channels/%s/pages/%s", channel, page)
 	logFetchingPage(url)
 
-	client := http.Client{Timeout: 10 * time.Second}
+	client := http.Client{Timeout: 10 * time.Second, Transport: http.DefaultClient.Transport} // uses the /T fetch cache (ttiout.go)
 	resp, err := client.Get(url)
 	if err != nil {
 		return false

@@ -87,8 +87,7 @@ func svttextGetTeletexPage(pageNr string) bool {
 	copy(row0[start+15:], stringToLatin1Bytes(dt))
 	row0[start+25] = byte(TCC_ALPHA_YELLOW)
 
-	// 2 variants of the fastext layout: If we have subpages, we need some room for the
-	// subpage indicator bottom right
+	// 2 variants of the fastext layout: If we have subpages, we need some room for the subpage indicator bottom right
 	if nav.numberOfSubpages > 1 {
 		copy(rows[23][0:], "\x01Nyheter \x02Sport \x03V\x7Bder \x06Inneh\x7Dll")
 		rows[23][32] = TCC_ALPHA_WHITE
@@ -597,10 +596,11 @@ func handleMosaics(classes string, row []byte, col *int) {
 			}
 
 			if mosaic > 0x00 && *col < 40 {
-				if row[*col-1] == 0x20 {
+				// switch the cell before the mosaic to mosaic mode; a mosaic in column 0 has no cell before it (svt page 247)
+				if *col > 0 && row[*col-1] == 0x20 {
 					row[*col-1] = 0x17
 				}
-				if row[*col-1] < 0x08 {
+				if *col > 0 && row[*col-1] < 0x08 {
 					row[*col-1] = row[*col-1] + 0x10
 					prevFGMosaicCode = prevFgCode
 				}

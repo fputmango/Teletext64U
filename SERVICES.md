@@ -24,11 +24,12 @@ The station select menu has two levels. If a service has more variants, they are
 - [Austria](#austria)
 - [Switzerland](#switzerland)
 - [United Kingdom](#united-kingdom)
-- [Denmark, Sweden and Finland](#denmark-sweden-and-finland)
+- [Nordic countries](#nordic-countries)
 - [Hungary](#hungary)
 - [Poland](#poland)
 - [Spain](#spain)
 - [Portugal](#portugal)
+- [United States of America](#usa)
 
 ## The Netherlands
 
@@ -122,20 +123,23 @@ The station select menu has two levels. If a service has more variants, they are
 </tr>
 <tr>
 <td align="center" width="50%"><a href="images/services/WEBFAX2P100.png"><img src="images/services/WEBFAX2P100.png" width="384" alt="Webfax 2 teletext page 100"></a><br><b>Webfax 2</b></td>
-<td align="center" width="50%"><a href="images/services/SPARKP100.png"><img src="images/services/SPARKP100.png" width="384" alt="SPARK teletext page 100"></a><br><b>SPARK</b><br><sub>Teletext by TVARK</sub></td>
+<td align="center" width="50%"><a href="images/services/SPARKP100.png"><img src="images/services/SPARKP100.png" width="384" alt="SPARK teletext page 100"></a><br><b>SPARK</b></td>
 </tr>
 </table>
 
-## Denmark, Sweden and Finland
+## Nordic countries
 
 <table>
 <tr>
-<td align="center" width="50%"><a href="images/services/DRP100.png"><img src="images/services/DRP100.png" width="384" alt="DR Tekst-TV teletext page 100"></a><br><b>DR Tekst-TV</b></td>
-<td align="center" width="50%"><a href="images/services/SVTP100.png"><img src="images/services/SVTP100.png" width="384" alt="SVT Text teletext page 100"></a><br><b>SVT Text</b></td>
+<td align="center" width="50%"><a href="images/services/DRP100.png"><img src="images/services/DRP100.png" width="384" alt="DR Tekst-TV teletext page 100"></a><br><b>DR Tekst-TV</b><br><sub>Denmark</sub></td>
+<td align="center" width="50%"><a href="images/services/SVTP100.png"><img src="images/services/SVTP100.png" width="384" alt="SVT Text teletext page 100"></a><br><b>SVT Text</b><br><sub>Sweden</sub></td>
 </tr>
 <tr>
-<td align="center" width="50%"><a href="images/services/YLEP100.png"><img src="images/services/YLEP100.png" width="384" alt="YLE Teksti-TV teletext page 100"></a><br><b>YLE Teksti-TV</b></td>
-<td align="center" width="50%"><a href="images/services/HLBP100.png"><img src="images/services/HLBP100.png" width="384" alt="HBN Teksti-TV teletext page 100"></a><br><b>HBN Teksti-TV</b></td>
+<td align="center" width="50%"><a href="images/services/YLEP100.png"><img src="images/services/YLEP100.png" width="384" alt="YLE Teksti-TV teletext page 100"></a><br><b>YLE Teksti-TV</b><br><sub>Finland</sub></td>
+<td align="center" width="50%"><a href="images/services/HLBP100.png"><img src="images/services/HLBP100.png" width="384" alt="HBN Teksti-TV teletext page 100"></a><br><b>HBN Teksti-TV</b><br><sub>Finland</sub></td>
+</tr>
+<tr>
+<td align="center" width="50%"><a href="images/services/TEXTAVARP100.png"><img src="images/services/TEXTAVARP100.png" width="384" alt="Textavarp.is teletext page 100"></a><br><b>Textavarp by RÚV</b><br><sub>Iceland</sub></td>
 </tr>
 </table>
 
@@ -152,7 +156,7 @@ The station select menu has two levels. If a service has more variants, they are
 
 <table>
 <tr>
-<td align="center" width="50%"><a href="images/services/TVP1P100.png"><img src="images/services/TVP1P100.png" width="384" alt="Telegazeta TVP 1 teletext page 100"></a><br><b>Telegazeta TVP 1</b><br><sub>Published as images; converted to real teletext by PetsciiProxy</sub></td>
+<td align="center" width="50%"><a href="images/services/TVP1P100.png"><img src="images/services/TVP1P100.png" width="384" alt="Telegazeta TVP 1 teletext page 100"></a><br><b>Telegazeta TVP 1</b></td>
 <td align="center" width="50%"><a href="images/services/TVP2P100.png"><img src="images/services/TVP2P100.png" width="384" alt="Telegazeta TVP 2 teletext page 100"></a><br><b>Telegazeta TVP 2</b></td>
 </tr>
 <tr>
@@ -183,6 +187,15 @@ The station select menu has two levels. If a service has more variants, they are
 <table>
 <tr>
 <td align="center" width="50%"><a href="images/services/RTPP100.png"><img src="images/services/RTPP100.png" width="384" alt="RTP Teletexto teletext page 100"></a><br><b>RTP Teletexto</b><br></td>
+<td width="50%"></td>
+</tr>
+</table>
+
+## USA
+
+<table>
+<tr>
+<td align="center" width="50%"><a href="images/services/CRYPTEXTP100.png"><img src="images/services/CRYPTEXTP100.png" width="384" alt="CRYPTEXT"></a><br><b>CRYPTEXT</b><br></td>
 <td width="50%"></td>
 </tr>
 </table>

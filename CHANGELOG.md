@@ -1,5 +1,26 @@
 # **Teletext64U** changelog
 
+## [2.11.0] - 2026-11-29
+
+### Added
+- New station: CRYPTEXT (USA) - fed by live US public data. https://github.com/Mattbusel/cryptext
+- New station: Textavarp (Iceland) with support for Icelandic local characters in the teletext-bold-is-g2.bin/teletext-thin-is-g2.bin files.
+
+### Added PetsciiProxy
+- TTI support. Add /T to the URL and receive a TTI page with all subpages in it. See 
+TTI.md for more info.
+- rai_stub.go - added to be able to go forward with releases; the developer can continue working on optimizing RAI Televideo (Italy).
+
+### Fixed
+- ARD-TEXT: a non existing page previously returned the content of the next page. This is now detected via ARD's redirect and answered with 404.
+- ZDFtext/ZDFinfo/ZDFneo/3sat: a server error (5xx) no longer counts as "reachable". The station goes into a 5-minute offline backoff instead of being fetched on every request.
+- SVT-TEXT: 'index out of range [-1]' when a page has a mosaic character in column 0.
+- Some encoder improvements that benefit MTVA, Telegazeta, Antena 3, La Sexta and RTP.
+
+### Work in progress (not yet in this release)
+- RAI Televideo and all RAI regional services: Alto Adige, Abruzzo, Basilicata, Calabria, Campania, Emilia Romagna, Friuli V.G., Lazio, Liguria, Lombardia, Marche, Molise, Piemonte, Puglia, Sardegna, Sicilia, Toscana, Trentino, Umbria, Valle D'Aosta, Veneto (Italy)
+
+
 ## [2.10.0] - 2026-11-15
 
 ### Added 

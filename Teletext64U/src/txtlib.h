@@ -19,7 +19,7 @@ void get_teletext_page_str(const char *pageStr, int subPageNumber);
 
 #define JIFFIES_PER_SECOND 60
 
-#define TELETEXT64_VERSION "2.10.0"
+#define TELETEXT64_VERSION "2.11.0"
 
 #define MAX(a, b) ((a) > (b) ? (a) : b)
 
@@ -141,6 +141,7 @@ extern unsigned long refresh_interval_jiffies;
 #define TXT_G2_DEFAULT						0
 #define TXT_G2_SPANISH						1		// teletext-bold-sp-g2.bin / teletext-thin-sp-g2.bin
 #define TXT_G2_PORTUGUESE					2		// teletext-bold-pt-g2.bin / teletext-thin-pt-g2.bin
+#define TXT_G2_ICELANDIC					3		// teletext-bold-is-g2.bin / teletext-thin-is-g2.bin
 
 typedef struct {
 	const char* url_name;
@@ -177,11 +178,13 @@ enum {
 	STATION_SPARK,
 	STATION_WEBFAX1,
 	STATION_WEBFAX2,
+	STATION_CRYPTEXT,
 	// Group 3: Nordic
 	STATION_DRTEKSTTV,
 	STATION_SVTTEXT,
 	STATION_YLETEKSTITV,
 	STATION_HBNTEKSTITV,
+	STATION_TEXTAVARP,
 	// Group 4: Other
 	STATION_BMN1,	// aka Bollentekst
 	STATION_MTVATEXT,
@@ -202,6 +205,31 @@ enum {
 	STATION_ANTENA3,
 	STATION_LASEXTA,
 	STATION_RTP,
+	// RAI Televideo gets its own menu item in main menu
+	STATION_RAI,
+	// folder A-L
+	STATION_RAI_ALTO_ADIGE,
+	STATION_RAI_ABRUZZO,
+	STATION_RAI_BASILICATA,
+	STATION_RAI_CALABRIA,
+	STATION_RAI_CAMPANIA,
+	STATION_RAI_EMILIA_ROMAGNA,
+	STATION_RAI_FRIULI_VG,	// FRIULI_VENEZIA_GIULIA
+	STATION_RAI_LAZIO,
+	STATION_RAI_LIGURIA,
+	STATION_RAI_LOMBARDIA,
+	// folder M-V
+	STATION_RAI_MARCHE,
+	STATION_RAI_MOLISE,
+	STATION_RAI_PIEMONTE,
+	STATION_RAI_PUGLIA,
+	STATION_RAI_SARDEGNA,
+	STATION_RAI_SICILIA,
+	STATION_RAI_TOSCANA,
+	STATION_RAI_TRENTINO,
+	STATION_RAI_UMBRIA,
+	STATION_RAI_VALLE_D_AOSTA,
+	STATION_RAI_VENETO,
 	STATION_TELETEXT64,
 	STATION_ENUM_END	// the number of stations; txtlib.c checks if stations[] has exactly this many entries
 };
@@ -213,7 +241,7 @@ extern const Station stations[];
 
 // station menu window coords, used by bitmap mode (teletext_common.c) and character mode (station_picker.c) pickers
 #define MENU_X			6
-#define MENU_Y			3
+#define MENU_Y			2
 #define MENU_WIDTH	28	// 2 station names (each 13 wide) + 1 gap column + 1 border
 
 #include "station_menu.h"

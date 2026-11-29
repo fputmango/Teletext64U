@@ -3,7 +3,7 @@
 // Hungarian Teletext service
 //
 // I started out with parsing this URL: www.teletext.hu/mtv1/mtext/ppp-ss.htm, but it stopped working after 31-08-2026.
-// Original source is commented out.
+// Original source was commented out, but now removed.
 //
 // Switched to GIF image to Teletext data conversion.
 // The main teletext service is on https://teletext.hu/mtv1/ppp-ss.HTM, which is based on GIF images. This is a first attempt to convert an

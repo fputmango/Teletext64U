@@ -361,6 +361,8 @@ void display_menu_items(char index) {
 }
 
 void display_config_items(void) {
+	const char *name = stations[config.station].menu_name;
+
 	textcolor(SCREEN_COLOR_YELLOW);
 	gotoxy(X_POS_CONFIG_ITEMS, MENU_YPOS); cprintf("%s", use_dedicatedserver[config.dedicatedserver]);
 	if (config.dedicatedserver) {
@@ -371,7 +373,8 @@ void display_config_items(void) {
 	textcolor(SCREEN_COLOR_YELLOW);
 	gotoxy(X_POS_CONFIG_ITEMS, MENU_YPOS+3); cprintf("%d", config.refreshtime);
 	gotoxy(X_POS_CONFIG_ITEMS, MENU_YPOS+4); cprintf("%d", config.cycletime);
-	gotoxy(X_POS_CONFIG_ITEMS, MENU_YPOS+5); cprintf("%s", stations[config.station].menu_name);
+	// last 13 characters only: this skips the folder label of a long name (see stations[] in txtlib.c)
+	gotoxy(X_POS_CONFIG_ITEMS, MENU_YPOS+5); cprintf("%s", name + strlen(name) - MENU_ITEM_WIDTH);
 	gotoxy(X_POS_CONFIG_ITEMS, MENU_YPOS+6); cprintf("%d", config.startpage);
 }
 

@@ -125,10 +125,11 @@ const char * const font_filenames[4][2] = {
 // To add a bank:
 // - add a TXT_G2_xxx in txtlib.h, and it's filenames below
 // - set it in stations[]
-// - map it's bytes in map_extended_ascii_to_txt_charset()
+// - add a g2_chars_xxx table with it's bytes and list it in g2_bank_chars[] (above map_extended_ascii_to_txt_charset())
 static const char * const g2_bank_files[][2] = {
 	{ "teletext-bold-sp-g2.bin", "teletext-thin-sp-g2.bin" },	// TXT_G2_SPANISH
 	{ "teletext-bold-pt-g2.bin", "teletext-thin-pt-g2.bin" },	// TXT_G2_PORTUGUESE
+	{ "teletext-bold-is-g2.bin", "teletext-thin-is-g2.bin" },	// TXT_G2_ICELANDIC
 };
 static unsigned char g2_bank_req = 0;			// the bank font_filename() returns the G2 filename of
 static unsigned char g2_bank_loaded = 0;	// the bank that is now in memory at FONT_G2_ADDR
@@ -946,49 +947,44 @@ void show_wait_bar(unsigned char seconds) {
 }
 #endif
 
+// G2 bank character maps: for each slot of a bank the extended ASCII code (https://www.ascii-code.com/) of the character in it, 0 = not mapped
+// '@' is listed as 0xA4: the server sends that code, because 0x40 is another character in the Spanish/Portuguese national option subset
+#define G2_BANK_SLOTS	0x1A	// highest slot in use + 1
+static const unsigned char g2_chars_spanish[G2_BANK_SLOTS] = {
+	0xC1, 0xC9, 0xCD, 0xD3, 0xDA, 0xD1, 0xC7, 0xDC, // 0x00: Á É Í Ó Ú Ñ Ç Ü
+	0,    0,    0,    0,    0,    0,    0,    0,    // 0x08: -
+	0xA4, 0,    0,    0,    0xBA, 0xAA, 0xB0, 0,    // 0x10: @ º ª °
+	0,    0                                         // 0x18: -
+};
+static const unsigned char g2_chars_portuguese[G2_BANK_SLOTS] = {
+	0xC1, 0xC9, 0xCD, 0xD3, 0xDA, 0xC3, 0xC7, 0xD5, // 0x00: Á É Í Ó Ú Ã Ç Õ
+	0xC0, 0,    0,    0xC2, 0xCA, 0xD4, 0,    0xE3, // 0x08: À Â Ê Ô ã
+	0xA4, 0xF5, 0,    0,    0xBA, 0xAA, 0xB0, 0xE2, // 0x10: @ õ º ª ° â
+	0xEA, 0xF4                                      // 0x18: ê ô
+};
+static const unsigned char g2_chars_icelandic[G2_BANK_SLOTS] = {
+	0xC1, 0xC9, 0xCD, 0xD3, 0xDA, 0xD0, 0xDE, 0xDD, // 0x00: Á É Í Ó Ú Ð Þ Ý
+	0xC6, 0,    0,    0xD6, 0xE1, 0xE9, 0,    0xED, // 0x08: Æ Ö á é í
+	0xF3, 0xFA, 0,    0,    0xF0, 0xFE, 0xFD, 0xE6, // 0x10: ó ú ð þ ý æ
+	0xF6, 0                                         // 0x18: ö
+};
+static const unsigned char * const g2_bank_chars[] = { g2_chars_spanish, g2_chars_portuguese, g2_chars_icelandic };	// same order as TXT_G2_xxx
+
 // Maps extended ASCII characters to teletext character set 0x00..0x1F
 // see https://www.ascii-code.com/ for the extended ASCII codes (128-255)
 void map_extended_ascii_to_txt_charset(int *p, unsigned char i) {
+	const unsigned char *chars, *found;
+	unsigned char bank;
+
 	// G2 banks: the characters of the station's own G2 bank take priority over the cases below, which assume default G2
-	// The euro sign (0x80) is not listed: the banks have it in the same slot (0x0E) as default G2
-	if (stations[i].g2_bank == TXT_G2_SPANISH) {
-		switch (*p) {
-			case 0xC1: *p = 0x00; return; // Á
-			case 0xC9: *p = 0x01; return; // É
-			case 0xCD: *p = 0x02; return; // Í
-			case 0xD3: *p = 0x03; return; // Ó
-			case 0xDA: *p = 0x04; return; // Ú
-			case 0xD1: *p = 0x05; return; // Ñ
-			case 0xC7: *p = 0x06; return; // Ç
-			case 0xDC: *p = 0x07; return; // Ü
-			case 0xA4: *p = 0x10; return; // @ (the server sends 0xA4, because 0x40 is ¡ in the Spanish national option subset)
-			case 0xBA: *p = 0x14; return; // º
-			case 0xAA: *p = 0x15; return; // ª
-			case 0xB0: *p = 0x16; return; // °
-		}
-	} else if (stations[i].g2_bank == TXT_G2_PORTUGUESE) {
-		switch (*p) {
-			case 0xC1: *p = 0x00; return; // Á
-			case 0xC9: *p = 0x01; return; // É
-			case 0xCD: *p = 0x02; return; // Í
-			case 0xD3: *p = 0x03; return; // Ó
-			case 0xDA: *p = 0x04; return; // Ú
-			case 0xC3: *p = 0x05; return; // Ã
-			case 0xC7: *p = 0x06; return; // Ç
-			case 0xD5: *p = 0x07; return; // Õ
-			case 0xC0: *p = 0x08; return; // À
-			case 0xC2: *p = 0x0B; return; // Â
-			case 0xCA: *p = 0x0C; return; // Ê
-			case 0xD4: *p = 0x0D; return; // Ô
-			case 0xE3: *p = 0x0F; return; // ã
-			case 0xA4: *p = 0x10; return; // @ (the server sends 0xA4, because 0x40 is ¡ in the national option subset)
-			case 0xF5: *p = 0x11; return; // õ
-			case 0xBA: *p = 0x14; return; // º
-			case 0xAA: *p = 0x15; return; // ª
-			case 0xB0: *p = 0x16; return; // °
-			case 0xE2: *p = 0x17; return; // â
-			case 0xEA: *p = 0x18; return; // ê
-			case 0xF4: *p = 0x19; return; // ô
+	// The euro sign (0x80) is not in the maps: the banks have it in the same slot (0x0E) as default G2
+	bank = stations[i].g2_bank;
+	if (bank && *p >= 0xA4) {	// 0xA4 is the lowest code in the maps
+		chars = g2_bank_chars[bank-1];
+		found = memchr(chars, *p, G2_BANK_SLOTS);
+		if (found) {
+			*p = found - chars;
+			return;
 		}
 	}
 
@@ -1213,6 +1209,7 @@ void init_page_processor(const char *lPageNum) {
 }
 
 #ifdef UCIVERSION
+// this is the slow rendering function
 // Returns: 0=continue, 1=page complete (1000 chars), -1=404
 signed char process_page_byte(int intchar) {
 

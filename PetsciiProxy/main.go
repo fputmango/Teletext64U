@@ -34,12 +34,14 @@ Supported teletext services:
 - Chunkytext (UK)
 - SPARK (UK, by TVARK)
 - Webfax 1 & 2 (UK)
+- CRYPTEXT (USA, live US public data: weather, earthquakes, space weather, government spending, recalls, tech news)
 
 == Nordic languages ==
 - DR Tekst-TV (Denmark, Danish)
 - SVT Text (Sweden, Swedish)
 - YLE Teksti-TV (Finland, Finnish)
 - HBN Teksti-TV (Finland, Finnish)
+- TEXTAVARP (Iceland, Icelandic)
 
 == Other languages ==
 - BMN1 Bollentekst (The Netherlands, Dutch)
@@ -52,6 +54,9 @@ Supported teletext services:
 - Telegazeta TVP 1, 2, 3, Kultura, Historia, Sport, Polonia (Poland, Polish)
 - Antena 3, La Sexta (Spain, Spanish)
 - RTP Teletexto (Portugal, Portugese)
+
+Work in progress:
+- RAI Televideo Nazionale and regional services (Italy, Italian)
 
 The NOS-TT file format is being used for the other teletext services:
 Is set up fairly efficient: mostly around 1073 bytes; or bigger if a page has subpages or page links.
@@ -97,6 +102,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -111,7 +117,7 @@ var embeddedFontsFS embed.FS
 var embeddedDriversFS embed.FS
 
 // Version
-const pp_version = "2.10.0"
+const pp_version = "2.11.0"
 
 // Supported teletext services
 const (
@@ -151,6 +157,7 @@ const (
 	DirFORUM64          = "FORUM64"    // RSS-generated forum64.de thread activity (German), see forum64.go
 	DirMTVATXT          = "MTVA-TXT"   // Hungarian teletext
 	DirBMN1             = "BMN1"       // aka Bollentekst
+	DirCRYPTEXT         = "CRYPTEXT"   // live US public data, TTI pages (English), see tti.go
 	DirUD               = "UD"         // User Directory where user preferences are stored for the stand alone WiC64 edition
 	DirTELETEXT64       = "TELETEXT64" // Teletext 64 Ultimate's own Users's Guide as a Teletext service
 	DirTELETEXT64TTI    = "teletext64" // Host folder of the TTI files; deliberate lower case folder name - see teletext64GetTeletexPage in tti.go
@@ -165,6 +172,30 @@ const (
 	DirAntena3          = "ANTENA3"
 	DirLaSexta          = "LASEXTA"
 	DirRTP              = "RTP"
+	DirTEXTAVARP        = "TEXTAVARP" // Iceland
+	// RAI Televideo (Italy): National and regional services
+	DirRAI                       = "RAI"
+	DirRAI_ABRUZZO               = "RAI-ABRUZZO"
+	DirRAI_ALTO_ADIGE            = "RAI-ALTO-ADIGE"
+	DirRAI_BASILICATA            = "RAI-BASILICATA"
+	DirRAI_CALABRIA              = "RAI-CALABRIA"
+	DirRAI_CAMPANIA              = "RAI-CAMPANIA"
+	DirRAI_EMILIA_ROMAGNA        = "RAI-EMILIA-ROMAGNA"
+	DirRAI_FRIULI_VENEZIA_GIULIA = "RAI-FRIULI-VG"
+	DirRAI_LAZIO                 = "RAI-LAZIO"
+	DirRAI_LIGURIA               = "RAI-LIGURIA"
+	DirRAI_LOMBARDIA             = "RAI-LOMBARDIA"
+	DirRAI_MARCHE                = "RAI-MARCHE"
+	DirRAI_MOLISE                = "RAI-MOLISE"
+	DirRAI_PIEMONTE              = "RAI-PIEMONTE"
+	DirRAI_PUGLIA                = "RAI-PUGLIA"
+	DirRAI_SARDEGNA              = "RAI-SARDEGNA"
+	DirRAI_SICILIA               = "RAI-SICILIA"
+	DirRAI_TOSCANA               = "RAI-TOSCANA"
+	DirRAI_TRENTINO              = "RAI-TRENTINO"
+	DirRAI_UMBRIA                = "RAI-UMBRIA"
+	DirRAI_VALLE_D_AOSTA         = "RAI-VALLE-D-AOSTA"
+	DirRAI_VENETO                = "RAI-VENETO"
 )
 
 const StationDownloads = "DOWNLOADS"
@@ -207,6 +238,7 @@ var handlers = map[string]http.HandlerFunc{
 	DirFORUM64:          makeHandler(DirFORUM64, forum64GetTeletexPage),
 	DirMTVATXT:          makeHandler(DirMTVATXT, mtvatxtGetTeletexPage),
 	DirBMN1:             makeHandler(DirBMN1, bmn1GetTeletexPage),
+	DirCRYPTEXT:         makeHandler(DirCRYPTEXT, cryptextGetTeletexPage),
 	DirTELETEXT64:       makeHandler(DirTELETEXT64, teletext64GetTeletexPage),
 	DirTELETEKSTARCHIEF: makeHandler(DirTELETEKSTARCHIEF, teletekstarchiefGetTeletexPage),
 	DirTLGZ_TVP1:        makeHandler(DirTLGZ_TVP1, func(p string) bool { return tlgzGetTeletexPage(p, DirTLGZ_TVP1) }),
@@ -219,6 +251,34 @@ var handlers = map[string]http.HandlerFunc{
 	DirAntena3:          makeHandler(DirAntena3, func(p string) bool { return atrGetTeletexPage(p, DirAntena3) }),
 	DirLaSexta:          makeHandler(DirLaSexta, func(p string) bool { return atrGetTeletexPage(p, DirLaSexta) }),
 	DirRTP:              makeHandler(DirRTP, func(p string) bool { return rtpGetTeletexPage(p, DirRTP) }),
+	DirTEXTAVARP:        makeHandler(DirTEXTAVARP, textavarpGetTeletexPage),
+}
+
+// --- RAI Televideo: two versions (both WIP, not yet available) ---
+//
+// The build tag decides if, and which version serves the RAI stations:
+//
+//	go build .               no RAI stations (rai_stub.go; RAI source files are not in the public repo yet)
+//	go build -tags raifp .   raifp.go - uses the built-in image decoder in imagetxt.go (WIP)
+//	go build -tags rai .     rai.go   - Giancarlo version. Note: build the converter also after making changes to it (also WIP)
+//
+// set by rai.go, which is only compiled in with -tags rai
+var raiCnvGetTeletexPage func(pageNr string, dirStation string) bool
+
+// returns the fetch function of a RAI station: rai.go's version when it is compiled in (otherwise raifp.go)
+func raiFetch(dirStation string) fetchFunc {
+	return func(pageNr string) bool {
+		if raiCnvGetTeletexPage != nil {
+			return raiCnvGetTeletexPage(pageNr, dirStation)
+		}
+		return raifpGetTeletexPage(pageNr, dirStation)
+	}
+}
+
+func init() {
+	for dirStation := range raifpInstances {
+		handlers[dirStation] = makeHandler(dirStation, raiFetch(dirStation))
+	}
 }
 
 // Teletext control codes (range 0x00..0x1F); Alpha is a regular character; a mosaic is a graphics character
@@ -452,6 +512,7 @@ If you do not have one, you can request one here: https://developer.yle.fi/en/in
 			fmt.Printf("Could not create folder %s: %v\n", name, err)
 		}
 		mux.HandleFunc(fmt.Sprintf("/%s/{id}", name), handler)
+		mux.HandleFunc(fmt.Sprintf("/%s/{id}/T", name), handler) // TTI file of the page, see ttiout.go
 	}
 
 	// Create UD folder (=User Data) for user config storage and register handler
@@ -553,6 +614,12 @@ func getPageName(r *http.Request, dirStation string) string {
 	timeStr := now.Format("15:04:05")
 	clientIP := getClientIP(r)
 
+	// log line starts with "TTI Request:" for a TTI file (ttiout.go), otherwise "C64 Request:" (the Teletext64U page format)
+	if strings.HasSuffix(r.URL.Path, "/T") {
+		fmt.Print("TTI ")
+	} else {
+		fmt.Print("C64 ")
+	}
 	logPageRequest(dirStation, pageName)
 
 	// fire log data in the channel asynchronously
@@ -667,20 +734,56 @@ func recordFetchResult(dirStation string, reachable bool) {
 // because the station is in its offline cooldown, or run the station's fetch function and record whether it actually reached the backend.
 func makeHandler(dirStation string, fetch fetchFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		pageName := getPageName(r, dirStation)
-		path := filepath.Join(dirStation, pageName)
-		if localOnlyStations[dirStation] {
-			fetch(pageName)
-			logFetchingPage(path)
-			writeResponse(w, dirStation, pageName)
+		pageName, ok := normalizePageName(getPageName(r, dirStation))
+		if !ok {
+			sendErrorMsg(w, 404, "Teletext page not found.")
 			return
 		}
-		if !isFresh(path) && shouldAttemptFetch(dirStation) {
-			reachable := fetch(pageName)
-			recordFetchResult(dirStation, reachable)
-		} else {
-			logFetchingPage(path)
+		isTTI := strings.HasSuffix(r.URL.Path, "/T") // /<station>/<page>/T: the page and its subpages as a TTI file
+		if isTTI && !ttiAllow(w, r) {                // per client IP limit, checked before anything is fetched (ttiout.go)
+			return
+		}
+		if isTTI {
+			defer ttiFetchCacheScope()() // subpages share downloads while this request runs (ttiout.go)
+		}
+		ensurePage(dirStation, fetch, pageName)
+		if isTTI {
+			writeTTIResponse(w, dirStation, fetch, pageName)
+			return
 		}
 		writeResponse(w, dirStation, pageName)
+	}
+}
+
+// A page name is a page number (3 characters: 1-8 and two hex digits, e.g. 100, 10B, 14a) with an optional subpage (1-4 digits)
+var pageNameRe = regexp.MustCompile(`^([1-8][0-9A-Fa-f]{2})(-[0-9]{1,4})?$`)
+
+// normalizePageName checks a requested page name before anything uses it, so the fetch functions (which split it at the '-')
+// always get "page-subpage". A page without a subpage gets "-0" (the first subpage): "273" -> "273-0".
+// Anything else ("abc", "27-", "273-x", "21550-0") is refused, so it never reaches a fetch function or the cache folder.
+func normalizePageName(pageName string) (string, bool) {
+	m := pageNameRe.FindStringSubmatch(pageName)
+	if m == nil {
+		return "", false
+	}
+	if m[2] == "" {
+		return m[1] + "-0", true
+	}
+	return pageName, true
+}
+
+// ensurePage fetches a page when the cached copy isn't fresh (and the station isn't marked offline)
+func ensurePage(dirStation string, fetch fetchFunc, pageName string) {
+	path := filepath.Join(dirStation, pageName)
+	if localOnlyStations[dirStation] {
+		fetch(pageName)
+		logFetchingPage(path)
+		return
+	}
+	if !isFresh(path) && shouldAttemptFetch(dirStation) {
+		reachable := fetch(pageName)
+		recordFetchResult(dirStation, reachable)
+	} else {
+		logFetchingPage(path)
 	}
 }
