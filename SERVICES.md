@@ -169,7 +169,7 @@ The station select menu has two levels. If a service has more variants, they are
 </tr>
 <tr>
 <td align="center" width="50%"><a href="images/services/TVPPOLONIAP100.png"><img src="images/services/TVPPOLONIAP100.png" width="384" alt="Telegazeta TVP Polonia teletext page 100"></a><br><b>Telegazeta TVP Polonia</b></td>
-<td width="50%"></td>
+<td align="center" width="50%"><a href="images/services/POLSATP100.png"><img src="images/services/POLSATP100.png" width="384" alt="Telegazeta TVP Kultura teletext page 100"></a><br><b>Gazeta TV Polsat</b></td>
 </tr>
 </table>
 
