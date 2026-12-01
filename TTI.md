@@ -81,7 +81,7 @@ Here is a list of services names:
 | SVT-TEXT | SVT Text |
 | TEKSTI-TV | YLE Teksti-TV |
 | HBN-TEKSTI-TV | HBN Teksti-TV |
-| TEXTVARP | Textavarp |
+| TEXTAVARP | Textavarp |
 | BMN1 | Bollentekst |
 | MTVA-TXT | MTVA Teletext |
 | NOS-TT | NOS Teletekst |
@@ -106,7 +106,7 @@ Here is a list of services names:
 
 same list:
 
-'ARD-TEXT', 'ZDF-TEXT', 'ZDFINFO', 'ZDFNEO', 'WDR-TEXT', 'NDR', 'HR-TEXT', 'SWR-BW', 'SWR-RP', '3SAT', 'ORF1', 'ORF2', 'ORF3', 'ORFSPORT', 'SRF1', 'SRF2', 'SRFINFO', 'FORUM64', 'CEEFAX', 'TEEFAX', 'CHUNKYTEXT', 'SPARK', 'WEBFAX1', 'WEBFAX2', 'CRYPTEXT', 'DR-TEKST-TV', 'SVT-TEXT', 'TEKSTI-TV', 'HBN-TEKSTI-TV', 'TEXTVARP', BMN1', 'MTVA-TXT', 'NOS-TT', 'NOSNEWS', 'TELETEKSTARCHIEF', 'RTS1', 'RTS2', 'RSILA1', 'RSILA2', 'TLGZ-TG1', 'TLGZ-TG2', 'TLGZ-OTV', 'TLGZ-KUL', 'TLGZ-HIS', 'TLGZ-SPO', 'TLGZ-SAT', 'TLGZ-POLSAT', ANTENA3', 'LASEXTA', 'RTP', 'TELETEXT64'
+'ARD-TEXT', 'ZDF-TEXT', 'ZDFINFO', 'ZDFNEO', 'WDR-TEXT', 'NDR', 'HR-TEXT', 'SWR-BW', 'SWR-RP', '3SAT', 'ORF1', 'ORF2', 'ORF3', 'ORFSPORT', 'SRF1', 'SRF2', 'SRFINFO', 'FORUM64', 'CEEFAX', 'TEEFAX', 'CHUNKYTEXT', 'SPARK', 'WEBFAX1', 'WEBFAX2', 'CRYPTEXT', 'DR-TEKST-TV', 'SVT-TEXT', 'TEKSTI-TV', 'HBN-TEKSTI-TV', 'TEXTAVARP', BMN1', 'MTVA-TXT', 'NOS-TT', 'NOSNEWS', 'TELETEKSTARCHIEF', 'RTS1', 'RTS2', 'RSILA1', 'RSILA2', 'TLGZ-TG1', 'TLGZ-TG2', 'TLGZ-OTV', 'TLGZ-KUL', 'TLGZ-HIS', 'TLGZ-SPO', 'TLGZ-SAT', 'TLGZ-POLSAT', ANTENA3', 'LASEXTA', 'RTP', 'TELETEXT64'
 
 ## How does it look?
 Because TTI is an ASCII file, you can also use this curl command in the terminal/command prompt:
