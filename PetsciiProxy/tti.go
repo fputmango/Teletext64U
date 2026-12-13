@@ -1,7 +1,6 @@
 // --- TTI file parser ---
 //
-// A lot of services use the TTI format to store Teletext pages:
-// CEEFAX, TEEFAX, ChunkyText, Webfax 1 & 2, Spark, HBN Tekksti-TV, BMN1 Bollentekst, CRYPTEXT and
+// Current TTI stations: CEEFAX, TEEFAX, ChunkyText, Webfax 1 & 2, Spark, HBN Tekksti-TV, BMN1 Bollentekst, CRYPTEXT, Nemetext and
 // Teletext 64's own Users Guide as a Teletext service.
 //
 // Copyright (C) 2026 Frank Putman
@@ -26,16 +25,15 @@ import (
 )
 
 // Chunketext
-const chunkytextRepoURL = "https://zxnet.co.uk/git/cf.git"
 
 const chunkytextSyncInterval = 15 * time.Minute
 
 var chunkytextMutex sync.RWMutex
 
-// --- ChunkyText (git-mirrored teletext service) ---
-// Return value is required to satisfy fetchFunc's signature but is ignored by makeHandler for
-// stations in localOnlyStations (this one included) - ChunkyText's own git-sync ticker tracks
-// reachability, not per-page reads.
+// --- ChunkyText  ---
+
+// Return value is required to satisfy fetchFunc's signature but is ignored by makeHandler for stations in localOnlyStations (this one
+// included) - ChunkyText's own git-sync ticker tracks reachability, not per-page reads.
 func chunkytextGetTeletexPage(pageNr string) bool {
 	parts := strings.Split(pageNr, "-")
 
@@ -66,30 +64,182 @@ func chunkytextGetTeletexPage(pageNr string) bool {
 }
 
 func syncChunkytextRepo() {
-	chunkytextMutex.Lock()
-	defer chunkytextMutex.Unlock()
+	syncGitMirror("ChunkyText", DirCHUNKYTEXT, "https://zxnet.co.uk/git/cf.git", &chunkytextMutex)
+}
 
-	repo, err := git.PlainOpen(DirCHUNKYTEXT)
+// clones a git repository into dir the first time, and pulls the newest version after that. Used by the git-mirrored TTI services (ChunkyText, Nemetext).
+func syncGitMirror(name string, dir string, repoURL string, mu *sync.RWMutex) {
+	mu.Lock()
+	defer mu.Unlock()
+
+	repo, err := git.PlainOpen(dir)
 	if err != nil {
-		fmt.Println("ChunkyText: cloning repository...")
-		_, cloneErr := git.PlainClone(DirCHUNKYTEXT, false, &git.CloneOptions{
-			URL: chunkytextRepoURL,
+		fmt.Println(name + ": cloning repository...")
+		_, cloneErr := git.PlainClone(dir, false, &git.CloneOptions{
+			URL: repoURL,
 		})
 		if cloneErr != nil {
-			fmt.Println("ChunkyText clone error:", cloneErr)
+			fmt.Println(name+" clone error:", cloneErr)
 		}
 		return
 	}
 
 	w, err := repo.Worktree()
 	if err != nil {
-		fmt.Println("ChunkyText worktree error:", err)
+		fmt.Println(name+" worktree error:", err)
 		return
 	}
 	err = w.Pull(&git.PullOptions{RemoteName: "origin"})
 	if err != nil && err != git.NoErrAlreadyUpToDate {
-		fmt.Println("ChunkyText pull error:", err)
+		fmt.Println(name+" pull error:", err)
 	}
+}
+
+// --- Nemetext  ---
+//
+// The file names carry a description like "P102-AboutTeletext.tti", "P172 - Odyssey.tti", "P12B.tti". The page file is looked up in
+// the mirror folder (findTTIFile), like getTeefaxURL() does with the TEEFAX directory listing. Like ChunkyText, the git mirror and the page
+// cache share one folder: findTTIFile only looks at the .tti files. Some pages have a hexadecimal number (12B-14E: Nemboozle quiz, 70A-70F:
+// Starfleet Academy quiz); they are reached with the fastext keys.
+// Level 2.5 pages ("L2p5"): their enhancement rows OL,26 and up are skipped, the Level 1 text that remains reads fine.
+const nemetextSyncInterval = 15 * time.Minute
+
+var nemetextMutex sync.RWMutex
+
+func syncNemetextRepo() {
+	syncGitMirror("Nemetext", DirNEMETEXT, "https://github.com/JamieNemeth/nemetext.git", &nemetextMutex)
+}
+
+func findTTIFile(dir string, page string) (string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", err
+	}
+	prefix := "P" + strings.ToUpper(page)
+	for _, e := range entries {
+		name := strings.ToUpper(e.Name())
+		if e.IsDir() || !strings.HasSuffix(name, ".TTI") || !strings.HasPrefix(name, prefix) || len(name) <= len(prefix) {
+			continue
+		}
+		if c := name[len(prefix)]; c == '.' || c == '-' || c == ' ' {
+			return filepath.Join(dir, e.Name()), nil
+		}
+	}
+	return "", fmt.Errorf("page %s not found in %s", page, dir)
+}
+
+func ttiFastextLinks(fl [][]byte, page string) []string {
+	links := make([]string, 0, 4)
+	last := -1
+	for i := 0; i < 4 && i < len(fl); i++ {
+		l := strings.ToUpper(strings.TrimSpace(string(fl[i])))
+		if !pageNameRe.MatchString(l) || strings.HasSuffix(l, "FF") {
+			l = ""
+		} else {
+			last = i
+		}
+		links = append(links, l)
+	}
+	links = links[:last+1]
+	for i := range links {
+		if links[i] == "" {
+			links[i] = page
+		}
+	}
+	return links
+}
+
+// makes the header row from the vbit header template: the page's own OL,0 row if it has one (the TrekkieText pages 7xx have their own header),
+// otherwise header_template in the repository's vbit.conf.
+func nemetextHeader(data []byte, page string) []byte {
+	var template []byte
+	for _, line := range bytes.Split(bytes.ReplaceAll(data, []byte("\r"), nil), []byte("\n")) {
+		if bytes.HasPrefix(line, []byte("OL,0,")) {
+			if row := ttiDecodeEsc(line[5:]); len(row) > 8 {
+				template = row[8:]
+			}
+			break
+		}
+	}
+	if template == nil {
+		if conf, err := os.ReadFile(filepath.Join(DirNEMETEXT, "vbit.conf")); err == nil {
+			for _, line := range bytes.Split(bytes.ReplaceAll(conf, []byte("\r"), nil), []byte("\n")) {
+				if v, ok := bytes.CutPrefix(line, []byte("header_template=")); ok {
+					template = ttiDecodeEsc(v)
+					break
+				}
+			}
+		}
+	}
+	if template == nil {
+		// use Nemetext's default design: magenta page number, white "Nemetext" on magenta between mosaics, magenta time
+		template = []byte("\x05%%# \x15x\x1d\x07 Nemetext\x15'\x1e\x1c \x05%H:%M:%S")
+	}
+
+	now := time.Now()
+	r := strings.NewReplacer("%%#", page, "%H", now.Format("15"), "%M", now.Format("04"), "%S", now.Format("05"),
+		"%d", now.Format("02"), "%m", now.Format("01"), "%y", now.Format("06"))
+	row := bytes.Repeat([]byte{0x20}, 40)
+	copy(row[8:], r.Replace(string(template)))
+	return row
+}
+
+// turns the escaped control codes of a TTI row (ESC followed by code+0x40) into the codes themselves
+func ttiDecodeEsc(b []byte) []byte {
+	out := make([]byte, 0, len(b))
+	esc := false
+	for _, c := range b {
+		if c == TCC_ESC_GO_SWITCH {
+			esc = true
+			continue
+		}
+		if esc {
+			esc = false
+			c -= 0x40
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// Return value: see chunkytextGetTeletexPage (Nemetext is in localOnlyStations too)
+func nemetextGetTeletexPage(pageNr string) bool {
+	parts := strings.Split(pageNr, "-")
+	page := strings.ToUpper(parts[0])
+
+	nemetextMutex.RLock()
+	filePath, err := findTTIFile(DirNEMETEXT, page)
+	var data []byte
+	if err == nil {
+		data, err = os.ReadFile(filePath)
+	}
+	nemetextMutex.RUnlock()
+	if err != nil {
+		fmt.Println("Nemetext page not found:", pageNr, err)
+		return false
+	}
+	logFetchingPage(filePath)
+
+	ftl = nil
+	rows, nav := parseTTIRows(bytes.NewReader(data), page, parts[1], false)
+	ps, ns, ct := getPrevNextSubpage(page, nav)
+
+	var output []byte
+	output = fmt.Appendf(output, "pn=p_\npn=n_\n%v%v%v", ps, ns, ct)
+	for _, l := range ttiFastextLinks(ftl, page) {
+		output = fmt.Appendf(output, "ftl=%s\n", l)
+	}
+	output = append(output, "<pre>"...)
+
+	rows[0] = nemetextHeader(data, page)
+
+	for _, r := range rows {
+		output = append(output, r...)
+	}
+
+	output = append(output, []byte("</pre>")...)
+	savePage(DirNEMETEXT, pageNr, output)
+	return true
 }
 
 // --- CEEFAX ---
@@ -395,7 +545,7 @@ func teletext64GetTeletexPage(pageNr string) bool {
 
 	// post-fix the 'double red' used on Teletext 64 Ultimate logo on page 100 and the Meatloaf logo on any other page (only 2 cases)
 	var firstRowIdx, secondRowIdx, redIdx int = -1, -1, -1
-	if parts[0] != "312" {
+	if parts[0] != "321" {
 		for i, r := range rows {
 			redIdx = bytes.IndexByte(r, TCC_MOSAIC_RED)
 			if redIdx != -1 {

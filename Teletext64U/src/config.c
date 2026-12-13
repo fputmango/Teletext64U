@@ -14,6 +14,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include <ctype.h>
 #include "txtlib.h"
 #include "station_picker.h"
+#include "translang.h"
 
 #define CONFIG_FILENAME "ut64.cfg"
 #define MAGIC						"ut64"
@@ -22,7 +23,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #define MSG_ROW 						24
 #define X_POS_CONFIG_ITEMS	21
 #define MENU_YPOS						2
-#define NUM_MENU_ITEMS			7
+#define NUM_MENU_ITEMS			8
 
 const char* menu_items[] = {
 	"Use PetsciiProxy.nl:",
@@ -32,6 +33,7 @@ const char* menu_items[] = {
 	"Minimum cycle time:",
 	"Favorite station:",
 	"Favorite page:",
+	"Translate to:",
 };
 
 const char* menu_help[] = {
@@ -42,6 +44,7 @@ const char* menu_help[] = {
 	"Number of seconds to wait before auto-\r\nrotating to the next subpage.\r\n\nLeave 0 to accept the default cycle\r\ntime (10 seconds) or a given cycle\r\ntime by the teletext service.",
 	"Teletext 64 will start with your\r\nfavorite station.",
 	"Teletext 64 will start with your\r\nfavorite page.",
+	"Teletext 64 is able to auto translate\r\npages to the selected language. This\r\nfeature can be toggled ON/OFF via the\r\nU key (default OFF).",
 };
 
 const char* use_dedicatedserver[] = {
@@ -140,7 +143,8 @@ unsigned char load_config(void) {
 		wait(10);
 		return 1;
 	}
-	if (cbm_read(LFN, &config, sizeof(Config)) != sizeof(Config)) {
+	config.translang = 0;	// a config file of before 2.13 is one byte shorter: no translang
+	if (cbm_read(LFN, &config, sizeof(Config)) < (int)sizeof(Config) - 1) {
 		cbm_close(LFN);
 		cprintf("Read error or short file");
 		wait(10);
@@ -176,6 +180,7 @@ void config_set_defaults(void) {
 	
 	config.station = STATION_NOSTT;	// because I'm Dutch
 	config.startpage = 101;
+	config.translang = 0;			// English (UK)
 }
 
 void parse_ip(char* s) {
@@ -376,6 +381,8 @@ void display_config_items(void) {
 	// last 13 characters only: this skips the folder label of a long name (see stations[] in txtlib.c)
 	gotoxy(X_POS_CONFIG_ITEMS, MENU_YPOS+5); cprintf("%s", name + strlen(name) - MENU_ITEM_WIDTH);
 	gotoxy(X_POS_CONFIG_ITEMS, MENU_YPOS+6); cprintf("%d", config.startpage);
+	if (config.translang >= TRANSLANG_COUNT) config.translang = 0;
+	gotoxy(X_POS_CONFIG_ITEMS, MENU_YPOS+7); cprintf("%-13s", translang_name(config.translang));
 }
 
 void clear_petsciiproxylist(unsigned char x, unsigned char y) {
@@ -494,6 +501,9 @@ void main(void) {
 						redraw_everything(menu_index);
 					} else if (menu_index == 6) {
 						edit_startpage(X_POS_CONFIG_ITEMS, MENU_YPOS+6);
+					} else if (menu_index == 7) {
+						translang_select(X_POS_CONFIG_ITEMS, MENU_YPOS);
+						redraw_everything(menu_index);
 					}
 					display_config_items();
 					break;

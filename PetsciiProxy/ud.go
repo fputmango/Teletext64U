@@ -1,14 +1,16 @@
 // --- User Config (UD) ---
 //
-// Stores per-user config as a 7-byte binary file in the UD/ folder, keyed by the MAC-address of the client
+// Stores per-user config as a binary file of 7 or 8 bytes in the UD/ folder, keyed by the MAC-address of the client
 //
 // Endpoints (firmware sends uppercase; server accepts both):
 //   GET /ud/{mac}/r           → check: \x00 if config exists, \x01 if not
-//   GET /ud/{mac}/l           → load:  \x00\x07<7 bytes> on success, \x01 if not found
-//   GET /ud/{mac}/s/{hexdata} → save:  \x00 on success, \x01 on error
+//   GET /ud/{mac}/l           → load:  \x00\x07<7 bytes> on success, \x01 if not found (client < 2.12)
+//   GET /ud/{mac}/l8          → load:  \x00\x08<8 bytes> on success, \x01 if not found (a 7-byte file gets byte 8 = 0)
+//   GET /ud/{mac}/s/{hexdata} → save:  \x00 on success, \x01 on error. 14 hex digits (7 bytes): byte 8 of an existing
+//                               file is kept, so an older client doesn't erase it. 16 hex digits: all 8 bytes.
 //
-// Config layout (7 bytes, little-endian):
-//   [0-1] refreshtime  [2-3] cycletime  [4] station  [5-6] startpage
+// Config layout (8 bytes, little-endian):
+//   [0-1] refreshtime  [2-3] cycletime  [4] station  [5-6] startpage  [7] translation language (see translateLanguages)
 //
 // Copyright (C) 2026 Frank Putman
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -68,18 +70,22 @@ func udHandler(w http.ResponseWriter, r *http.Request) {
 			writeBinaryResponse([]byte{0x01})
 		}
 
-	case "l": // Load — return the 7 config bytes
-		fmt.Printf("Request: %-12s %s/l | ", DirUD, mac)
+	case "l", "l8": // Load — return the 7 config bytes (l) or 8 (l8)
+		n := 7
+		if cmd == "l8" {
+			n = 8
+		}
+		fmt.Printf("Request: %-12s %s/%s | ", DirUD, mac, cmd)
 		data, err := os.ReadFile(cfgPath)
-		if err != nil || len(data) != 7 {
+		if err != nil || len(data) != 7 && len(data) != 8 {
 			fmt.Println("not found")
 			writeBinaryResponse([]byte{0x01})
 			return
 		}
 		fmt.Println("loaded")
-		resp := make([]byte, 9) // status(1) + length(1) + data(7)
+		resp := make([]byte, 2+n) // status(1) + length(1) + data(n); a 7-byte file: byte 8 = 0
 		resp[0] = 0x00
-		resp[1] = 7
+		resp[1] = byte(n)
 		copy(resp[2:], data)
 		writeBinaryResponse(resp)
 
@@ -91,13 +97,14 @@ func udHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		hexdata := parts[3]
-		if len(hexdata) != 14 { // 7 bytes × 2 hex digits
+		if len(hexdata) != 14 && len(hexdata) != 16 { // 7 or 8 bytes × 2 hex digits
 			fmt.Printf("invalid hex length: %d\n", len(hexdata))
 			writeBinaryResponse([]byte{0x01})
 			return
 		}
-		data := make([]byte, 7)
-		for i := 0; i < 7; i++ {
+		n := len(hexdata) / 2
+		data := make([]byte, n)
+		for i := 0; i < n; i++ {
 			v, err := strconv.ParseUint(hexdata[i*2:i*2+2], 16, 8)
 			if err != nil {
 				fmt.Println("hex decode error:", err)
@@ -105,6 +112,11 @@ func udHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			data[i] = byte(v)
+		}
+		if n == 7 { // old client (< R2.12.0): keep byte 8 of an existing file
+			if old, err := os.ReadFile(cfgPath); err == nil && len(old) == 8 {
+				data = append(data, old[7])
+			}
 		}
 		if err := os.WriteFile(cfgPath, data, 0644); err != nil {
 			fmt.Println("write error:", err)

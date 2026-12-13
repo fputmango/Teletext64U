@@ -33,18 +33,19 @@ static unsigned char mlf_http_device = 8;
 // http://petsciiproxy.nl/ud/<mac>/<cmd>
 //
 // load: GET /ud/<mac>/l -> \x00\x07<7 bytes> or \x01 (not found)
-// save: GET /ud/<mac>/s/<14hexchars> -> \x00 ok, \x01 error
+// save: GET /ud/<mac>/s/<16hexchars> -> \x00 ok, \x01 error
 //
-// Config layout: 7 bytes, little-endian: [0..1] refreshtime; [2..3] cycletime; [4] station; [5..6] startpage
-#define WUD_DATA_BYTES   7
-#define WUD_HEX_LEN      14   // WUD_DATA_BYTES*2
+// Config layout: 8 bytes, little-endian: [0..1] refreshtime; [2..3] cycletime; [4] station; [5..6] startpage;
+// [7] translang (2.13; loaded with /l8, the server gives 0 for a config saved by an older version)
+#define WUD_DATA_BYTES   8
+#define WUD_HEX_LEN      16   // WUD_DATA_BYTES*2
 #define WUD_DATA_OFFSET  (41 + PETSCIIPROXY_EXTRA)
 
 static char wud_mac[19];		// full MAC address, format: "aa:bb:cc:dd:ee:ff" + NUL
 static char wud_mac_id[13];	// no-colon MAC, format: "aabbccddeeff" + NUL
 
-static char wud_url_l[44 + PETSCIIPROXY_EXTRA];	// load URL (26 prefix + 12 MAC + "/l" + NUL)
-static char wud_url_s[60 + PETSCIIPROXY_EXTRA];	// save URL; 14-char hex field at offset 41
+static char wud_url_l[45 + PETSCIIPROXY_EXTRA];	// load URL (26 prefix + 12 MAC + "/l8" + NUL)
+static char wud_url_s[62 + PETSCIIPROXY_EXTRA];	// save URL; 16-char hex field at offset 41
 
 // Everything from here till the next pragma pop runs ONLY at startup. To save memory, all this code is put at
 // SCREEN_RAM/BITMAP VIC bank 2. It will be overwritten over when init_bitmap_mode() starts using the address range.
@@ -132,6 +133,8 @@ static unsigned char wud_load(void) {
 
 		config.startpage = (unsigned int)d[5] | ((unsigned int)d[6] << 8);
 		if (config.startpage < 100 || config.startpage > 899) config.startpage = 101;
+
+		config.translang = d[7];
 	}
 	return status;
 }
@@ -147,6 +150,7 @@ static bool wud_save(void) {
 	buf[4] = config.station;
 	buf[5] = config.startpage & 0xFF;
 	buf[6] = config.startpage >> 8;
+	buf[7] = config.translang;
 	bytes_to_hex(buf, WUD_DATA_BYTES, wud_url_s + WUD_DATA_OFFSET);
 	dc = meatloaf_url_get(wud_url_s, response_buf, MLF_RESP_MAX);
 	return (dc >= 1) && (response_buf[0] == 0x00);
@@ -164,6 +168,12 @@ static void build_url(char *url, const char *pageStr, int subPageNumber) {
 	strcat(url, pageStr);
 	strcat(url, "-");
 	strcat(url, itoa(subPageNumber, numstr, 10));
+#ifdef TRANSLATE
+	if (translate_on) {
+		strcat(url, "/U/");	// + the language number (see translang.h)
+		strcat(url, utoa(config.translang, numstr, 10));
+	}
+#endif
 }
 
 // fetch and display teletext page in one run
@@ -182,7 +192,7 @@ static void get_teletext_page_impl(const char *pageStr, int subPageNumber) {
 
 	had_loading_screen = loading_screen_active;
 	loading_screen_active = false;
-	txt_draw_string(LPageNum, PAGENUMBER_X, 0, 1, 0);
+	txt_draw_string(LPageNum, PAGENUMBER_X, 0, PAGENUMBER_COLOR, 0);
 
 	if (stopwatch_enabled) stopwatch_jiffies = get_jiffies();
 
@@ -313,11 +323,11 @@ static void meatloaf_startup_config(void) {
 
 	strcpy(wud_url_l, "http://" PETSCIIPROXY "/ud/");
 	strcat(wud_url_l, wud_mac_id);
-	strcat(wud_url_l, "/l");
+	strcat(wud_url_l, "/l8");
 
 	strcpy(wud_url_s, "http://" PETSCIIPROXY "/ud/");
 	strcat(wud_url_s, wud_mac_id);
-	strcat(wud_url_s, "/s/00000000000000");
+	strcat(wud_url_s, "/s/0000000000000000");
 
 	textcolor(SCREEN_COLOR_WHITE);
 	cputs("Connecting to " PETSCIIPROXY "...");
@@ -357,10 +367,12 @@ static void meatloaf_startup_config(void) {
 			}
 			if (go_settings) {
 				settings_screen();
-				gotoxy(0,24);
-				cclear(40);
-				gotoxy(0,24);
-				textcolor(SCREEN_COLOR_GRAY_2);
+				// start at the top of a clear screen: cputs() does not scroll, so a new line after row 24 would
+				// put the next messages ("Loading fonts...") outside the screen memory
+				clrscr();
+				POKEW(0xD020, 0x00);
+				gotoxy(0,0);
+				textcolor(SCREEN_COLOR_WHITE);
 				cputs("Saving settings to server...");
 				if (!wud_save()) {
 					textcolor(SCREEN_COLOR_RED);

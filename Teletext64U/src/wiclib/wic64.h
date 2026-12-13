@@ -38,6 +38,15 @@ unsigned char __fastcall__ wic64_get_mac(char *buf);
 // -> read wic64_response_size for the original response length
 unsigned int __fastcall__ wic64_http_get(const char *url, void *buf, unsigned int max);
 
+// Busy indicator: while a transfer waits for the WiC64, the two screen colour cells at
+// cells[0] and cells[1] show the UCI dot animation (". " ".." " ." "  ", white or black
+// foreground on black). Draw ".." there first in black on black. NULL switches it off.
+void __fastcall__ wic64_blink(unsigned char *cells);
+
+// WiC64 firmware 2.1.0+: the WiC64 waits up to <seconds> for the server's answer to the NEXT request (default 5 s),
+// and the next wic64_http_get waits <seconds> + 3 s for the WiC64. Errors are ignored.
+void __fastcall__ wic64_set_remote_timeout(unsigned char seconds);
+
 // Fetch the PRG at url, load it at $0801 and run it via BASIC
 // URL must be NUL-terminated ASCII (and call petscii_to_ascii first)
 // -> on device/network error, returns with wic64_status set (WIC64_DRV_TIMEOUT or a firmware error code)

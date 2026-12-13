@@ -29,6 +29,8 @@
 !/PetsciiProxy/forum64.go
 !/PetsciiProxy/go.mod
 !/PetsciiProxy/go.sum
+!/PetsciiProxy/hrt.go
+!/PetsciiProxy/hrt_glyphs.go
 !/PetsciiProxy/imagetxt.go
 !/PetsciiProxy/main.go
 !/PetsciiProxy/mtvatxt_glyphs.go
@@ -40,6 +42,8 @@
 !/PetsciiProxy/rai_stub.go
 !/PetsciiProxy/rtp.go
 !/PetsciiProxy/rtp_glyphs.go
+!/PetsciiProxy/rtvslo.go
+!/PetsciiProxy/rtvslo_glyphs.go
 !/PetsciiProxy/srg.go
 !/PetsciiProxy/svttext.go
 !/PetsciiProxy/tekstitv.go
@@ -47,8 +51,10 @@
 !/PetsciiProxy/telegazeta.go
 !/PetsciiProxy/teletekstarchief.go
 !/PetsciiProxy/textavarp.go
+!/PetsciiProxy/translate_stub.go
 !/PetsciiProxy/tti.go
 !/PetsciiProxy/ttiout.go
+!/PetsciiProxy/ttipush_stub.go
 !/PetsciiProxy/ttxweb.go
 !/PetsciiProxy/ud.go
 !/PetsciiProxy/wdr.go

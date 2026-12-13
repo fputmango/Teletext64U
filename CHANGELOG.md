@@ -1,5 +1,22 @@
 # **Teletext64U** changelog
 
+## [3.0.0] - 2026-12-?
+
+### New
+- Universal Translator - translates a teletext page into another language. PetsciiProxy calls Anthtropic's Haiku 5.5 via an API with instructions and constraints on how to translate, in such a way that the translated text fits and respects the lay-out and control codes of the original Page. Translations take about 2 to 5 seconds per page, depending on the number of translation retries needed. 
+- This feature is currently only available on PetsciiProxy.nl.
+- Target languages are: English UK or US, Croatian, Danish, Dutch, Finnish, French, German, Hungarian, Icelandic, Italian, Norwegian, Polish, Portuguese, Slovenian, Spanish and Swedish.
+
+### Added
+- New station: Gazeta TV Polstat (Poland). Note: This station uses the exact same teletext system as Telegazeta.
+- New station: RTV SLO Teletekst (Slovenia)
+- New station: HRT Teletekst (Croatia)
+- New station: Nemetext (UK) - a TTI based service from Jamie Nemeth: https://www.jamienemeth.co.uk/
+
+### Changed
+- Station select menu: The first window shows languages/regions. The second window the stations. Note: the previous menu system is still available in code, and can be activated with a compiler switch.
+
+
 ## [2.11.0] - 2026-11-29
 
 ### Added
@@ -26,7 +43,7 @@ TTI.md for more info.
 ### Added 
 - New stations: Antena 3 & laSexta (Spain, both from Atresmedia)
 - New station: RTP Teletexto (Portugal)
-- New (technical) feature: language specific G2 character sets. A station can support its own set of extra national characters, loaded from the server when switched to a station of that language. Applied for the new Spanish  (Á É Í Ó Ú Ñ Ç Ü º ª °) and Portugese (Á É Í Ó Ú Ã Ç Õ À Â Ê Ô ã õ º ª °â ê ô) stations. These are stored in teletext-bold-XX-g2.bin/teletext-thin-XX-g2.bin files. With XX=sp for Spanish and XX=pt for Portugese.
+- New (technical) feature: language specific G2 character sets. A station can support its own set of extra national characters, loaded from the server when switched to a station of that language. Applied for the new Spanish  (Á É Í Ó Ú Ñ Ç Ü º ª °) and Portugese (Á É Í Ó Ú Ã Ç Õ À Â Ê Ô ã õ º ª °â ê ô) stations. These are stored in teletext-bold-XX-g2.bin/teletext-thin-XX-g2.bin files. With XX=sp for Spanish and XX=pt for Portuguese.
 
 ### Fixed
 - DR Tekst-TV: post-fix page 200 offset afjusted.

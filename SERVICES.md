@@ -9,7 +9,7 @@ Source: https://github.com/gglessner/C64U-Screenshot
 
 <table>
 <tr>
-<td align="center" width="50%"><a href="images/services/TXT64MENU.png"><img src="images/services/TXT64MENU.png" width="384" alt="Teletext 64 Ultimate main menu"></a>
+<td align="center" width="50%"><a href="images/services/TXT6 4MENU.png"><img src="images/services/TXT64MENU.png" width="384" alt="Teletext 64 Ultimate main menu"></a>
 </td>
 <td align="center" width="50%"><a href="images/services/TXT64SUBMENU.png"><img src="images/services/TXT64SUBMENU.png" width="384" alt="Teletext 64 Ultimate sub menu"></a>
 </td>
@@ -25,7 +25,7 @@ The station select menu has two levels. If a service has more variants, they are
 - [Switzerland](#switzerland)
 - [United Kingdom](#united-kingdom)
 - [Nordic countries](#nordic-countries)
-- [Hungary](#hungary)
+- [Hungary, Slovania, Croatia](#hungary-slovenia-croatia)
 - [Poland](#poland)
 - [Spain](#spain)
 - [Portugal](#portugal)
@@ -125,6 +125,11 @@ The station select menu has two levels. If a service has more variants, they are
 <td align="center" width="50%"><a href="images/services/WEBFAX2P100.png"><img src="images/services/WEBFAX2P100.png" width="384" alt="Webfax 2 teletext page 100"></a><br><b>Webfax 2</b></td>
 <td align="center" width="50%"><a href="images/services/SPARKP100.png"><img src="images/services/SPARKP100.png" width="384" alt="SPARK teletext page 100"></a><br><b>SPARK</b></td>
 </tr>
+<tr>
+<td align="center" width="50%"><a href="images/services/NEMETEXTP100.png"><img src="images/services/NEMETEXTP100.png" width="384" alt="Nemetext"></a><br><b>Nemetext</b><br></td>
+<td width="50%"></td>
+</tr>
+
 </table>
 
 ## Nordic countries
@@ -143,11 +148,15 @@ The station select menu has two levels. If a service has more variants, they are
 </tr>
 </table>
 
-## Hungary
+## Hungary, Slovenia, Croatia
 
 <table>
 <tr>
-<td align="center" width="50%"><a href="images/services/MTVAP100.png"><img src="images/services/MTVAP100.png" width="384" alt="MTVA Teletext teletext page 100"></a><br><b>MTVA Teletext</b><br></td>
+<td align="center" width="50%"><a href="images/services/MTVAP100.png"><img src="images/services/MTVAP100.png" width="384" alt="MTVA Teletext teletext page 100"></a><br><b>MTVA Teletext</b><br><sub>Hungary</sub></td>
+<td align="center" width="50%"><a href="images/services/RTVSLOP100.png"><img src="images/services/RTVSLOP100.png" width="384" alt="RTV SLO Teletekst teletext page 100"></a><br><b>RTV SLO Teletekst</b><br><sub>Slovenia</sub></td>
+</tr>
+<tr>
+<td align="center" width="50%"><a href="images/services/HRTP100.png"><img src="images/services/HRTP100.png" width="384" alt="RTP Teletexto teletext page 100"></a><br><b>HRT Teletekst</b><br><sub>Croatia</sub></td>
 <td width="50%"></td>
 </tr>
 </table>

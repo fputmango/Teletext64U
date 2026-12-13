@@ -9,5 +9,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 void station_picker_clear(bool draw_window); // true=draw; false=clear
 void station_picker(void);
+void picker_window(unsigned char x, unsigned char y, unsigned char w, unsigned char h);
 
 #endif

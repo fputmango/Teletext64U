@@ -48,7 +48,8 @@ const (
 	ttiLangFrench
 	ttiLangPortugueseSpanish
 	ttiLangCzechSlovak
-	ttiLangPolish = 0 // also needs region 1 (vbit2 RE line).
+	ttiLangPolish                   = 0 // also needs region 1 (vbit2 RE line).
+	ttiLangSerbianCroatianSlovenian = 5 // also needs region 3 (G0 designation 0x1D)
 )
 
 type ttiLanguage struct {
@@ -95,9 +96,12 @@ var ttiStationLanguage = map[string]ttiLanguage{
 	DirTLGZ_Historia:    {ttiLangPolish, 1},
 	DirTLGZ_Sport:       {ttiLangPolish, 1},
 	DirTLGZ_Polonia:     {ttiLangPolish, 1},
+	DirTLGZ_Polsat:      {ttiLangPolish, 1},
 	DirAntena3:          {ttiLangPortugueseSpanish, 0},
 	DirLaSexta:          {ttiLangPortugueseSpanish, 0},
 	DirRTP:              {ttiLangPortugueseSpanish, 0},
+	DirRTVSLO:           {ttiLangSerbianCroatianSlovenian, 3},
+	DirHRT:              {ttiLangSerbianCroatianSlovenian, 3},
 }
 
 func init() {
@@ -272,7 +276,7 @@ func ttiAllow(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-func writeTTIResponse(w http.ResponseWriter, dirStation string, fetch fetchFunc, pageName string) {
+func writeTTIResponse(w http.ResponseWriter, r *http.Request, dirStation string, fetch fetchFunc, pageName string) {
 	page, sub, _ := strings.Cut(pageName, "-")
 	subNr, _ := strconv.Atoi(sub)
 
@@ -297,6 +301,11 @@ func writeTTIResponse(w http.ResponseWriter, dirStation string, fetch fetchFunc,
 	}
 
 	tti := buildTTI(dirStation, page, subpages, subNr)
+	// an optional extra step with the finished TTI file (ttipush.go, built with -tags ttipush; otherwise the stub in
+	// ttipush_stub.go). false: the hook already answered the request itself
+	if !ttiPushHook(w, r, dirStation, page, tti) {
+		return
+	}
 	w.Header().Set("Content-Type", "text/plain; charset=us-ascii")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=\"P%s.tti\"", page))
 	w.WriteHeader(200)

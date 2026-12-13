@@ -1,8 +1,12 @@
-// --- Telegazeta TVP ---
+// --- Telegazeta TVP and Gazeta TV Polsat ---
 //
 // Polish Teletext services
 //
 // Telegazeta serves its pages as PNG images only
+//
+// Gazeta TV Polsat (gazetatvpolsat.pl, station TLGZ-POLSAT) uses the same exporter (FAB) with the same PNG images, but doest not
+// have a status.json. .htm links to all subpages, and has an image map with the links of the fastext row. There is no page list, so
+// no previous/next page info. Note: TLGZ-POSLAT was used instead of POLAST to keep code simple.
 //
 // The PNG is 480x336 pixels and holds teletext rows 1-24 (no header row!), so each cell is 480/40=12 by 336/24=14 pixels.
 // It is converted into teletext data by imagetxt.go; the character pictures are in telegazeta_glyphs.go.
@@ -32,9 +36,12 @@ const (
 	tlgzStatusMaxAge  = time.Minute
 	tlgzFolderPrefix  = "TLGZ-"
 	tlgzMaxSubpageNum = 9999
+
+	tlgzPolsatService = "POLSAT"
+	tlgzPolsatBaseURL = "http://gazetatvpolsat.pl/"
 )
 
-// How Telegazeta draws its pages (see imagetxt.go)
+// How Telegazeta and Polsat draw their pages (see imagetxt.go)
 var tlgzProfile = &imgTxtProfile{
 	name:            "TLGZ",
 	cellW:           tlgzCellW,
@@ -77,7 +84,14 @@ func tlgzGetTeletexPage(pageNr string, dirStation string) bool {
 		}
 	}
 
-	status, reachable := tlgzGetStatus(service)
+	var status *tlgzStatus
+	var mapFastext []string // Polsat: the fastext links from the image map
+	var reachable bool
+	if service == tlgzPolsatService {
+		status, mapFastext, reachable = tlgzPolsatStatus(page, pageNum, sub)
+	} else {
+		status, reachable = tlgzGetStatus(service)
+	}
 	if status == nil {
 		return reachable
 	}
@@ -88,6 +102,9 @@ func tlgzGetTeletexPage(pageNr string, dirStation string) bool {
 	}
 
 	url := fmt.Sprintf("%s%s/%c00/%s_%04d.png", tlgzBaseURL, service, page[0], page, sub)
+	if service == tlgzPolsatService {
+		url = fmt.Sprintf("%s%c00/%s_%04d.png", tlgzPolsatBaseURL, page[0], page, sub)
+	}
 	logFetchingPage(url)
 	pngData, _, reachable := imgTxtFetch(tlgzProfile.name, url)
 	if pngData == nil {
@@ -118,7 +135,11 @@ func tlgzGetTeletexPage(pageNr string, dirStation string) bool {
 
 	var output []byte
 	output = append(output, []byte(pp+np+ps+ns)...)
-	for _, f := range tlgzFastext(pageBuffer[24], status, pageNum) {
+	fastext := mapFastext
+	if len(fastext) != 4 {
+		fastext = tlgzFastext(pageBuffer[24], status, pageNum)
+	}
+	for _, f := range fastext {
 		output = append(output, []byte("ftl="+f+"\n")...)
 	}
 	output = append(output, []byte("<pre>")...)
@@ -185,6 +206,60 @@ func tlgzFastext(row24 []byte, status *tlgzStatus, pageNum int) []string {
 	return links
 }
 
+// --- Gazeta TV Polsat ---
+
+var (
+	tlgzPolsatSubpageRe = regexp.MustCompile(`([1-8][0-9]{2})_([0-9]{4})\.htm`)
+	tlgzPolsatAreaRe    = regexp.MustCompile(`<area [^>]*coords="(\d+),(\d+),\d+,\d+"[^>]*href="[^"]*?([1-8][0-9]{2})_[0-9]{4}\.htm"`)
+)
+
+// reads the .htm of a Polsat (sub)page. It gives a status with only this page and its number of subpages and the fastext links
+func tlgzPolsatStatus(page string, pageNum, sub int) (*tlgzStatus, []string, bool) {
+	url := fmt.Sprintf("%s%c00/%s_%04d.htm", tlgzPolsatBaseURL, page[0], page, sub)
+	logFetchingPage(url)
+	status := &tlgzStatus{fetched: time.Now(), subpages: map[int]int{}, topType: map[int]string{}}
+	data, code, reachable := imgTxtFetch(tlgzProfile.name, url)
+	if data == nil {
+		if code == 404 {
+			return status, nil, true
+		}
+		// a server error (5xx) means the service itself is down: not reachable, so the station gets the offline backoff
+		return nil, nil, reachable && code < 500
+	}
+	html := string(data)
+
+	count := sub // the .htm links to the other subpages of the page, not always to itself
+	for _, m := range tlgzPolsatSubpageRe.FindAllStringSubmatch(html, -1) {
+		if m[1] == page {
+			if n, err := strconv.Atoi(m[2]); err == nil && n > count && n <= tlgzMaxSubpageNum {
+				count = n
+			}
+		}
+	}
+	status.pages = []int{pageNum}
+	status.subpages[pageNum] = count
+
+	type area struct {
+		x    int
+		page string
+	}
+	var areas []area
+	row24 := (24 - tlgzProfile.firstRow) * tlgzCellH // image starts with row 1
+	for _, m := range tlgzPolsatAreaRe.FindAllStringSubmatch(html, -1) {
+		x, _ := strconv.Atoi(m[1])
+		y, _ := strconv.Atoi(m[2])
+		if y >= row24 {
+			areas = append(areas, area{x, m[3]})
+		}
+	}
+	sort.Slice(areas, func(i, j int) bool { return areas[i].x < areas[j].x })
+	var fastext []string
+	for _, a := range areas {
+		fastext = append(fastext, a.page)
+	}
+	return status, fastext, true
+}
+
 // --- status.json ---
 
 type tlgzStatus struct {
@@ -210,8 +285,7 @@ type tlgzStatusJSON struct {
 	} `json:"teletext"`
 }
 
-// tlgzGetStatus returns the page list of a service, fetched at most once per tlgzStatusMaxAge. When fetching fails,
-// an older copy is used if there is one.
+// returns the page list of a service, fetched at most once per tlgzStatusMaxAge. When fetching fails, an older copy is used if available
 func tlgzGetStatus(service string) (*tlgzStatus, bool) {
 	tlgzStatusMu.Lock()
 	cached := tlgzStatusCache[service]

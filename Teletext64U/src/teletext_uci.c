@@ -132,6 +132,12 @@ static void get_teletext_page_impl(const char *pageStr, int subPageNumber) {
 	p += strlen(p); *p++ = '-';
 	itoa(subPageNumber, p, 10);
 	p += strlen(p);
+#ifdef TRANSLATE
+	if (translate_on) {
+		strcpy(p, "/U/");	// + the language number (see translang.h)
+		p += strlen(utoa(config.translang, p + 3, 10)) + 3;
+	}
+#endif
 	strcpy(p, " HTTP/1.1\r\nHost: ");
 	p += strlen(p);
 	strcpy(p, host);
@@ -143,7 +149,7 @@ static void get_teletext_page_impl(const char *pageStr, int subPageNumber) {
 	// drain any stale keys
 	while (kbhit()) cgetc();
 
-	txt_draw_string(LPageNum, PAGENUMBER_X, 0, 1, 0);
+	txt_draw_string(LPageNum, PAGENUMBER_X, 0, PAGENUMBER_COLOR, 0);
 
 	if (stopwatch_enabled) stopwatch_jiffies = get_jiffies();
 
@@ -366,7 +372,7 @@ unsigned char *fetch_mouse_driver(unsigned int *out_len) {
 
 #ifdef UCI_STANDALONE
 #define NET_CMD_GET_NETADDR	0x04
-#define WUD_DATA_BYTES			7
+#define WUD_DATA_BYTES			8	// 2.13: [7] translang (loaded with /l8; 0 for a config saved by an older version)
 #define WUD_STATUS_OK				0x00
 #define WUD_STATUS_NONE			0x01	// server has no profile for this MAC-address yet (=first run)
 #define WUD_STATUS_ERROR		0xFF	// no connection/bad HTTP status/unexpected reply
@@ -411,13 +417,13 @@ static bool uci_get_mac_key(char *key) {
 }
 
 static unsigned char wud_load(void) {
-	char path[24];	// "/ud/" + 12 + "/l" + NUL = 19
+	char path[24];	// "/ud/" + 12 + "/l8" + NUL = 20
 	unsigned char reply[2+WUD_DATA_BYTES];
 	unsigned int n;
 
 	strcpy(path, "/ud/");
 	strcat(path, wud_key);
-	strcat(path, "/l");
+	strcat(path, "/l8");
 	n = uci_http_get(path, reply, sizeof(reply));
 	if (n == 1 && reply[0] == 0x01) return WUD_STATUS_NONE;
 	if (n >= 2 + WUD_DATA_BYTES && reply[0] == 0x00 && reply[1] == WUD_DATA_BYTES) {
@@ -427,13 +433,14 @@ static unsigned char wud_load(void) {
 		if (config.station >= STATION_COUNT) config.station = 0;
 		config.startpage = (unsigned int)reply[7] | ((unsigned int)reply[8] << 8);
 		if (config.startpage < 100 || config.startpage > 899) config.startpage = 101;
+		config.translang = reply[9];
 		return WUD_STATUS_OK;
 	}
 	return WUD_STATUS_ERROR;
 }
 
 static bool wud_save(void) {
-	char path[36];	// "/ud/" + 12 + "/s/" + 14 + NUL = 34
+	char path[36];	// "/ud/" + 12 + "/s/" + 16 + NUL = 36
 	unsigned char buf[WUD_DATA_BYTES];
 	unsigned char reply;
 
@@ -444,6 +451,7 @@ static bool wud_save(void) {
 	buf[4] = config.station;
 	buf[5] = config.startpage & 0xFF;
 	buf[6] = config.startpage >> 8;
+	buf[7] = config.translang;
 
 	strcpy(path, "/ud/");
 	strcat(path, wud_key);

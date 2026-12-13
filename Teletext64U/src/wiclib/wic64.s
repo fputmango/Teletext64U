@@ -35,6 +35,8 @@
 .export _wic64_status
 .export _wic64_response_size
 .export _wic64_load_and_run
+.export _wic64_blink
+.export _wic64_set_remote_timeout
 
 .import popax
 .importzp ptr1, ptr2
@@ -43,6 +45,7 @@
 WIC64_GET_VERSION_STRING = $00
 WIC64_HTTP_GET           = $01
 WIC64_GET_MAC            = $14
+WIC64_SET_REMOTE_TIMEOUT = $32           ; firmware 2.1.0 and later
 
 ; --- CIA #2 (userport) --------------------------------------------
 CIA2_PRA  = $DD00              ; PA2 (bit 2) signals direction to ESP
@@ -72,6 +75,16 @@ WIC64_DRV_TIMEOUT = $FF        ; userport handshake never completed
 
 .segment "DATA"
 wic64_timeout_val:    .byte $02   ; default timeout: ~2 s per FLAG2 wait
+
+; Timeout for the server's answer to an HTTP GET (see _wic64_http_get): the
+; WiC64 only answers once the whole HTTP response is in, so a slow page (e.g.
+; one the server first has to translate) easily takes more than 2 s. With the
+; normal 2 s the C64 gave up, the WiC64 got stuck on the reply nobody read and
+; the retry only got through seconds later.
+WIC64_HTTP_TIMEOUT = 8          ; ~8 s
+; The WiC64 itself waits at most 5 s for the server (its "remote timeout"). A program can give it more time for the next
+; request with WIC64_SET_REMOTE_TIMEOUT (see _wic64_set_remote_timeout): then the C64 waits 3 s longer than that.
+wic64_http_timeout:   .byte WIC64_HTTP_TIMEOUT
 
 ; -------------------------------------------------------------------
 ; wic64_tapebuf_stub: receive-and-run code assembled to run from $0334
@@ -150,6 +163,12 @@ wic64_max_hi:         .res 1
 wic64_actual_lo:      .res 1
 wic64_actual_hi:      .res 1
 wic64_request_buf:    .res 4    ; 'R', cmd, sz_lo, sz_hi
+wic64_blink_on:       .res 1    ; nonzero: blink the two cells set by wic64_blink()
+wic64_blink_cnt:      .res 1    ; raster-MSB flips until the next frame
+wic64_blink_frame:    .res 1    ; animation frame 0-3
+wic64_blink_x:        .res 1    ; X saved by wic64_blink_tick
+wic64_resp_timeout:   .res 1    ; nonzero: timeout_val for wic64_wait_flag2_resp
+wic64_rt_secs:        .res 1    ; payload of WIC64_SET_REMOTE_TIMEOUT
 
 ; ===================================================================
 ; Code
@@ -167,27 +186,40 @@ wic64_request_buf:    .res 4    ; 'R', cmd, sz_lo, sz_hi
 ;   timeout = timeout_val x 100 flips x ~10 ms = timeout_val x ~1 s
 ;   default (timeout_val=$02): ~2 s
 ; -------------------------------------------------------------------
+; wic64_wait_flag2_resp: the same, but with wic64_resp_timeout units when
+; that is nonzero (set by _wic64_http_get while it waits for the answer).
+; -------------------------------------------------------------------
+wic64_wait_flag2_resp:
+        lda     #$10
+        bit     CIA2_ICR                ; fast path: FLAG2 already latched?
+        bne     wic64_wait_ok
+        lda     wic64_resp_timeout
+        bne     wic64_wait_slow
+        beq     wic64_wait_normal
 wic64_wait_flag2:
         lda     #$10
         bit     CIA2_ICR                ; fast path: FLAG2 already latched?
-        bne     @ok
+        bne     wic64_wait_ok
+wic64_wait_normal:
+        lda     wic64_timeout_val
+wic64_wait_slow:
+        sta     wic64_count_h           ; outer counter: timeout units
         ; Slow path: count VIC raster MSB transitions as clock reference
         lda     VIC_CTRL1               ; snapshot current raster MSB (bit 7)
         and     #$80
         sta     wic64_count_l           ; wic64_count_l = $00 or $80
-        lda     wic64_timeout_val
-        sta     wic64_count_h           ; outer counter: timeout_val units
         lda     #100                    ; flips per timeout unit
         sta     wic64_count_m
 @wait:  lda     CIA2_ICR                ; poll FLAG2 (read clears latch)
         and     #$10
-        bne     @ok                     ; FLAG2 arrived — done
+        bne     wic64_wait_ok           ; FLAG2 arrived — done
         lda     VIC_CTRL1               ; check raster MSB
         and     #$80
         cmp     wic64_count_l           ; same as stored?
         beq     @wait                   ; yes → keep polling
         ; Raster MSB flipped
         sta     wic64_count_l           ; update stored MSB
+        jsr     wic64_blink_tick        ; busy indicator (changes only A)
         dec     wic64_count_m
         bne     @wait                   ; still counting transitions
         ; unit done: reload count_m, decrement outer counter
@@ -197,8 +229,71 @@ wic64_wait_flag2:
         bne     @wait                   ; more outer units remaining
         sec                             ; timed out
         rts
-@ok:    clc
+wic64_wait_ok:
+        clc
         rts
+
+; -------------------------------------------------------------------
+; Busy indicator. IRQs are off during a transfer (see wic64_begin), so the
+; waiting for the server can't be shown by an IRQ routine. Instead the
+; FLAG2 wait loop above calls wic64_blink_tick on every raster-MSB flip
+; (~100 per second). Every 5 flips (~50 ms, like the 3 jiffies of the UCI
+; edition) it shows the next frame of the same animation as the UCI edition:
+; ". "  ".."  " ."  "  "  by writing the colour of the two cells (foreground
+; white or black on black). The caller draws ".." there first, invisible
+; (black on black), so a page that comes in quickly shows no dots at all.
+; Only A is changed (X is saved): the transfer loops keep their X/Y.
+;
+; void __fastcall__ wic64_blink(unsigned char *cells);   NULL = off
+; The cell addresses are patched into the code (self-modifying).
+; -------------------------------------------------------------------
+WIC64_BLINK_FLIPS = 5
+
+wic64_blink_tick:
+        lda     wic64_blink_on
+        beq     wic64_blink_done
+        dec     wic64_blink_cnt
+        bne     wic64_blink_done
+        lda     #WIC64_BLINK_FLIPS
+        sta     wic64_blink_cnt
+        stx     wic64_blink_x
+        ldx     wic64_blink_frame
+        lda     wic64_blink_left,x
+wic64_blink_a:
+        sta     $FFFF                   ; patched: first cell
+        lda     wic64_blink_right,x
+wic64_blink_b:
+        sta     $FFFF                   ; patched: second cell
+        inx
+        txa
+        and     #$03
+        sta     wic64_blink_frame
+        ldx     wic64_blink_x
+wic64_blink_done:
+        rts
+
+_wic64_blink:
+        sta     wic64_blink_a+1
+        stx     wic64_blink_a+2
+        stx     wic64_blink_on          ; high byte 0 (NULL) = off: no screen in page 0
+        clc
+        adc     #$01
+        sta     wic64_blink_b+1
+        txa
+        adc     #$00
+        sta     wic64_blink_b+2
+        lda     #$01                    ; start with ".." like the UCI edition
+        sta     wic64_blink_frame
+        lda     #WIC64_BLINK_FLIPS
+        sta     wic64_blink_cnt
+        rts
+
+.pushseg
+.segment "RODATA"
+; colour byte per frame: foreground<<4 | background (white = 1, black = 0)
+wic64_blink_left:     .byte $10, $10, $00, $00   ; ". "  ".."  " ."  "  "
+wic64_blink_right:    .byte $00, $10, $10, $00
+.popseg
 
 ; -------------------------------------------------------------------
 ; wic64_begin: prepare CIA #2 and disable IRQs around a transfer.
@@ -362,10 +457,10 @@ wic64_recv_header:
         lda     CIA2_PRA                ; signal ready: PA2 low
         and     #$fb
         sta     CIA2_PRA
-        jsr     wic64_wait_flag2        ; ESP confirms direction change
+        jsr     wic64_wait_flag2_resp   ; ESP confirms direction change
         bcs     @to
         lda     CIA2_PRB                ; dummy read - asserts /PC2, lets ESP start sending
-        jsr     wic64_wait_flag2        ; status byte
+        jsr     wic64_wait_flag2_resp   ; status byte
         bcs     @to
         lda     CIA2_PRB
         sta     _wic64_status
@@ -535,7 +630,15 @@ _wic64_http_get:
         bcs     @timeout
         jsr     wic64_send_data
         bcs     @timeout
+        ; the answer only comes once the WiC64 has the whole HTTP response:
+        ; wait longer for it (only the first two handshakes, see recv_header)
+        lda     wic64_http_timeout
+        sta     wic64_resp_timeout
         jsr     wic64_recv_header
+        lda     #$00                    ; (LDA/STA keep the carry)
+        sta     wic64_resp_timeout
+        lda     #WIC64_HTTP_TIMEOUT     ; a longer wait is for one request only
+        sta     wic64_http_timeout
         bcs     @timeout
         jsr     wic64_compute_recv_size
         jsr     wic64_recv_data
@@ -555,6 +658,51 @@ _wic64_http_get:
         lda     #$00
         ldx     #$00
         rts
+
+; ===================================================================
+; void __fastcall__ wic64_set_remote_timeout(unsigned char seconds);
+;
+; WIC64_SET_REMOTE_TIMEOUT ($32, firmware 2.1.0+): the WiC64 waits up to
+; <seconds> for the server's answer to the NEXT request (default 5 s; the
+; WiC64 returns to the default after that request). The next
+; wic64_http_get waits <seconds> + 3 for the WiC64. Errors are ignored:
+; the request that follows then just has the normal timeouts.
+; ===================================================================
+_wic64_set_remote_timeout:
+        sta     wic64_rt_secs
+        clc
+        adc     #$03
+        sta     wic64_http_timeout
+        lda     #$52                    ; 'R' raw ASCII
+        sta     wic64_request_buf
+        lda     #WIC64_SET_REMOTE_TIMEOUT
+        sta     wic64_request_buf+1
+        lda     #$01                    ; payload: 1 byte
+        sta     wic64_request_buf+2
+        sta     wic64_xfer_lo
+        lda     #$00
+        sta     wic64_request_buf+3
+        sta     wic64_xfer_hi
+        sta     _wic64_status
+        sta     _wic64_response_size
+        sta     _wic64_response_size+1
+        lda     #<wic64_rt_secs
+        sta     ptr1
+        lda     #>wic64_rt_secs
+        sta     ptr1+1
+        jsr     wic64_begin
+        jsr     wic64_send_header
+        bcs     @done
+        jsr     wic64_send_data
+        bcs     @done
+        jsr     wic64_recv_header
+        bcs     @done
+        lda     _wic64_response_size    ; no payload expected; drain it if there is one
+        sta     wic64_xfer_lo
+        lda     _wic64_response_size+1
+        sta     wic64_xfer_hi
+        jsr     wic64_discard_data
+@done:  jmp     wic64_end
 
 ; ===================================================================
 ; unsigned char __fastcall__ wic64_get_mac(char *buf);

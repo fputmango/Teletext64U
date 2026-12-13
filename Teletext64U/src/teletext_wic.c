@@ -37,16 +37,17 @@ static void wic64_enter_portal(void);
 // User Config: stored using the MAC-address, like WiC's mechanism for the WiC64 Portal
 // http://petsciiproxy.nl/ud/<mac>/<cmd>
 //
-// load: GET /ud/<mac>/l -> \x00\x07<7 bytes> or \x01 (not found)
-// save: GET /ud/<mac>/s/<14hexchars> -> \x00 ok, \x01 error
+// load: GET /ud/<mac>/l8 -> \x00\x08<8 bytes> or \x01 (not found)
+// save: GET /ud/<mac>/s/<16hexchars> -> \x00 ok, \x01 error
 //
-// Config layout: 7 bytes, little-endian: [0..1] refreshtime; [2..3] cycletime; [4] station; [5..6] startpage
-#define WUD_DATA_BYTES   7
-#define WUD_HEX_LEN      14   // WUD_DATA_BYTES * 2
+// Config layout: 8 bytes, little-endian: [0..1] refreshtime; [2..3] cycletime; [4] station; [5..6] startpage;
+// [7] translang (2.13; the server gives 0 for a config saved by an older version)
+#define WUD_DATA_BYTES   8
+#define WUD_HEX_LEN      16   // WUD_DATA_BYTES * 2
 #define WUD_DATA_OFFSET  (41 + PETSCIIPROXY_EXTRA)
 
-#define WUD_URL_L_SIZE (44 + PETSCIIPROXY_EXTRA)
-#define WUD_URL_S_SIZE (60 + PETSCIIPROXY_EXTRA)
+#define WUD_URL_L_SIZE (45 + PETSCIIPROXY_EXTRA)
+#define WUD_URL_S_SIZE (62 + PETSCIIPROXY_EXTRA)
 #define WUD_AREA   (19 + 13 + WUD_URL_L_SIZE + WUD_URL_S_SIZE)
 #define WUD_MAC    (response_buf + WIC64_RESP_MAX - WUD_AREA)
 #define WUD_MAC_ID (response_buf + WIC64_RESP_MAX - WUD_AREA + 19)
@@ -83,6 +84,8 @@ static unsigned char wud_load(void) {
 		
 		config.startpage = (unsigned int)d[5] | ((unsigned int)d[6] << 8);
 		if (config.startpage < 100 || config.startpage > 899) config.startpage = 101;
+
+		config.translang = d[7];
 	}
 	return status;
 }
@@ -98,6 +101,7 @@ static bool wud_save(void) {
 	buf[4] = config.station;
 	buf[5] = config.startpage & 0xFF;
 	buf[6] = config.startpage >> 8;
+	buf[7] = config.translang;
 	bytes_to_hex(buf, WUD_DATA_BYTES, WUD_URL_S + WUD_DATA_OFFSET);
 	wic64_http_get(WUD_URL_S, response_buf, WIC64_RESP_MAX);
 	s_st = wic64_status;
@@ -129,6 +133,12 @@ static void build_url(char *url, const char *pageStr, int subPageNumber) {
 	strcat(url, pageStr);
 	strcat(url, "-");
 	strcat(url, itoa(subPageNumber, numstr, 10));
+#ifdef TRANSLATE
+	if (translate_on) {
+		strcat(url, "/U/");	// + the language number (see translang.h)
+		strcat(url, utoa(config.translang, numstr, 10));
+	}
+#endif
 }
 
 static void build_font_url(char *url, FontFileKind kind, bool thin) {
@@ -225,6 +235,15 @@ bool wic64_present(void) {
 #pragma code-name (pop)
 #endif
 
+// A page request. In U mode the server translates the page first (it can take several seconds): the WiC64 gets 12 s
+// instead of its default 5 s to wait for the answer, for this request only.
+static unsigned int page_http_get(const char *url) {
+#ifdef TRANSLATE
+	if (translate_on) wic64_set_remote_timeout(12);
+#endif
+	return wic64_http_get(url, response_buf, WIC64_RESP_MAX);
+}
+
 static void get_teletext_page_impl(const char *pageStr, int subPageNumber) {
 	char LPageNum[5];
 	char url[80];
@@ -245,14 +264,27 @@ static void get_teletext_page_impl(const char *pageStr, int subPageNumber) {
 	// (HTTP fetch + decode + render). Only active when the user enables it with F4
 	if (stopwatch_enabled) stopwatch_jiffies = get_jiffies();
 
-	datacount = wic64_http_get(url, response_buf, WIC64_RESP_MAX);
+	// busy indicator: the same dot animation as the UCI edition after the page number while the WiC64 waits for
+	// the server (see wic64_blink_tick in wic64.s; IRQs are off during a transfer). The dots are drawn black on
+	// black: the driver makes them visible by changing their colour. The page drawn afterwards overwrites them.
+	if (!had_loading_screen) {
+		unsigned char dots_col = PAGENUMBER_X + strlen(LPageNum);
+
+		txt_draw_string("..", dots_col, 0, SCREEN_COLOR_BLACK, SCREEN_COLOR_BLACK);
+		wic64_blink(&SCREEN_RAM[row_screen_offset[0] + dots_col]);
+	}
+
+	datacount = page_http_get(url);
 
 	{
 		unsigned long fetch_start = get_jiffies();
 		unsigned char retry = 0;
-		
+		unsigned char timeouts = 0;
+
+		// The jiffy clock stands still while IRQs are off (during each transfer), so a timeout of the driver
+		// (up to ~8 s, ~15 s in U mode) hardly counts for PAGE_FETCH_TIMEOUT_JIFFIES: driver timeouts get at most 3 retries.
 		while ((get_jiffies() - fetch_start) < PAGE_FETCH_TIMEOUT_JIFFIES &&
-		       (wic64_status == WIC64_DRV_TIMEOUT ||
+		       ((wic64_status == WIC64_DRV_TIMEOUT && ++timeouts <= 3) ||
 		        wic64_status == WIC64_CONNECTION_ERROR ||
 		        wic64_status == WIC64_NETWORK_ERROR)) {
 			{
@@ -261,13 +293,15 @@ static void get_teletext_page_impl(const char *pageStr, int subPageNumber) {
 				while ((get_jiffies() - t) < 30) ;
 			}
 			++retry;
-			datacount = wic64_http_get(url, response_buf, WIC64_RESP_MAX);
+			datacount = page_http_get(url);
 		}
 	}
+	wic64_blink(0);
 
 	if (wic64_status != WIC64_SUCCESS || datacount == 0) {
 		if (had_loading_screen) clear_bitmap_screen();
 		txt_draw_string(LPageNum, PAGENUMBER_X, 0, SCREEN_COLOR_RED, SCREEN_COLOR_BLACK);
+		if (!had_loading_screen) txt_draw_string("  ", PAGENUMBER_X + strlen(LPageNum), 0, SCREEN_COLOR_WHITE, SCREEN_COLOR_BLACK);
 		return;
 	}
 
@@ -353,12 +387,12 @@ static void wic64_startup_config(void) {
 		strcpy(WUD_URL_L, "http://" PETSCIIPROXY "/ud/");
 		petscii_to_ascii(WUD_URL_L);
 		strcat(WUD_URL_L, WUD_MAC_ID);
-		strcpy(suf, "/l"); petscii_to_ascii(suf); strcat(WUD_URL_L, suf);
+		strcpy(suf, "/l8"); petscii_to_ascii(suf); strcat(WUD_URL_L, suf);
 
 		strcpy(WUD_URL_S, "http://" PETSCIIPROXY "/ud/");
 		petscii_to_ascii(WUD_URL_S);
 		strcat(WUD_URL_S, WUD_MAC_ID);
-		strcpy(suf, "/s/00000000000000"); petscii_to_ascii(suf); strcat(WUD_URL_S, suf);
+		strcpy(suf, "/s/0000000000000000"); petscii_to_ascii(suf); strcat(WUD_URL_S, suf);
 	}
 
 	textcolor(SCREEN_COLOR_WHITE);
@@ -399,10 +433,12 @@ static void wic64_startup_config(void) {
 			}
 			if (go_settings) {
 				settings_screen();
-				gotoxy(0,24);
-				cclear(40);
-				gotoxy(0,24);
-				textcolor(SCREEN_COLOR_GRAY_2);
+				// start at the top of a clear screen: cputs() does not scroll, so a new line after row 24 would
+				// put the next messages ("Loading fonts...") outside the screen memory
+				clrscr();
+				POKEW(0xD020, 0x00);
+				gotoxy(0,0);
+				textcolor(SCREEN_COLOR_WHITE);
 				cputs("Saving settings to server...");
 				if (!wud_save()) {
 					textcolor(SCREEN_COLOR_RED);

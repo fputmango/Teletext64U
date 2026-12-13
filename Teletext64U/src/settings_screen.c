@@ -10,6 +10,9 @@
 #define T_KEYS    "UP/DN=NAV  RETURN=EDIT  F1=SAVE&CONTINUE"
 #define T_BADPAGE "Start page must be between 100..899     "
 #define T_TITLE   "*** TELETEXT 64 CONFIG ***"
+#define T_TRANS   "Translate to:"
+#define T_HELP4   "Teletext 64 is able to auto translate\r\npages to the selected language. This\r\nfeature can be toggled ON/OFF via the\r\nU key (default OFF)."
+
 
 #ifdef SETTINGS_OVL
 static const char s_cycle[] = T_CYCLE;
@@ -35,6 +38,11 @@ static const char s_title[] = T_TITLE;
 #define S_BADPAGE T_BADPAGE
 #define S_TITLE   T_TITLE
 #endif
+// always arrays: in the overlay with the code (string literals would go to the main RODATA)
+static const char s_trans[] = T_TRANS;
+static const char s_help4[] = T_HELP4;
+#define S_TRANS   s_trans
+#define S_HELP4   s_help4
 
 static void bytes_to_hex(const unsigned char *src, unsigned char count, char *dst) {
 	static const char hex[] = "0123456789abcdef";
@@ -46,7 +54,9 @@ static void bytes_to_hex(const unsigned char *src, unsigned char count, char *ds
 	}
 }
 
-#define CFG_NUM_MENU_ITEMS	4
+#include "translang.h"
+
+#define CFG_NUM_MENU_ITEMS	5
 #define CFG_MSG_ROW					24
 #define CFG_X_POS_VALUES		21
 #define CFG_MENU_YPOS				2
@@ -56,6 +66,7 @@ static const char *cfg_menu_items[CFG_NUM_MENU_ITEMS] = {
 	S_CYCLE,
 	"Favorite station:",
 	"Favorite page:",
+	S_TRANS,
 };
 
 static const char *cfg_menu_help[CFG_NUM_MENU_ITEMS] = {
@@ -63,6 +74,7 @@ static const char *cfg_menu_help[CFG_NUM_MENU_ITEMS] = {
 	"Number of seconds to wait before auto-\r\nrotating to the next subpage.\r\n\nLeave 0 to accept the default cycle\r\ntime (10 seconds) or a given cycle\r\ntime by the teletext service.",
 	S_HELP2,
 	S_HELP3,
+	S_HELP4,
 };
 
 static unsigned char cfg_int_len(unsigned int val) {
@@ -111,6 +123,8 @@ static void cfg_display_config_items(void) {
 	gotoxy(CFG_X_POS_VALUES, CFG_MENU_YPOS+1); cfg_print_padded_str(utoa(config.cycletime, numbuf, 10), 6);
 	gotoxy(CFG_X_POS_VALUES, CFG_MENU_YPOS+2); cfg_print_padded_str(stations[config.station].url_name, 13);
 	gotoxy(CFG_X_POS_VALUES, CFG_MENU_YPOS+3); cfg_print_padded_str(utoa(config.startpage, numbuf, 10), 4);
+	if (config.translang >= TRANSLANG_COUNT) config.translang = 0;
+	gotoxy(CFG_X_POS_VALUES, CFG_MENU_YPOS+4); cfg_print_padded_str(translang_name(config.translang), 13);
 }
 
 static void cfg_edit_time(unsigned char x, unsigned char y, unsigned int *field) {
@@ -213,6 +227,10 @@ static void settings_screen(void) {
 						cfg_display_config_items();
 					} else if (menu_index == 3)
 						cfg_edit_startpage(CFG_X_POS_VALUES, CFG_MENU_YPOS+3);
+					else { // 4: the language list
+						translang_select(CFG_X_POS_VALUES, CFG_MENU_YPOS);
+						cfg_display_menu_items(menu_index);
+					}
 					cfg_display_config_items();
 					break;
 				case KEY_CRSR_UP:

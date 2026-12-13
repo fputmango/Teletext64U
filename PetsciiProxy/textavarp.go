@@ -12,8 +12,6 @@ import (
 	"html"
 	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -48,8 +46,8 @@ func textavarpGetTeletexPage(pageNr string) bool {
 		return reachable
 	}
 	if !found {
+		// an old copy is kept on purpose: special editions of pages stay available (archive)
 		fmt.Printf("TEXTAVARP: page %s subpage %d does not exist\n", page, sub)
-		os.Remove(filepath.Join(DirTEXTAVARP, pageNr)) // no old copy of a page that is gone
 		return true
 	}
 

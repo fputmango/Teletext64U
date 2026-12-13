@@ -35,6 +35,7 @@ Supported teletext services:
 - SPARK (UK, by TVARK)
 - Webfax 1 & 2 (UK)
 - CRYPTEXT (USA, live US public data: weather, earthquakes, space weather, government spending, recalls, tech news)
+- Nemetext (UK, by Jamie Nemeth, accompanies his Twitch channel)
 
 == Nordic languages ==
 - DR Tekst-TV (Denmark, Danish)
@@ -52,8 +53,11 @@ Supported teletext services:
 - RSI LA 1, RSI LA 2 (Switzerland, Italian)
 - MTVA Text (Hungary, Hungarian)
 - Telegazeta TVP 1, 2, 3, Kultura, Historia, Sport, Polonia (Poland, Polish)
+- Gazeta TV Polsat (Poland, Polish)
 - Antena 3, La Sexta (Spain, Spanish)
 - RTP Teletexto (Portugal, Portugese)
+- RTV SLO Teletekst (Slovenia, Slovenian)
+- HRT Teletekst (Croatia, Croatian)
 
 Work in progress:
 - RAI Televideo Nazionale and regional services (Italy, Italian)
@@ -95,6 +99,7 @@ package main
 
 import (
 	"embed"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -103,6 +108,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -117,7 +123,7 @@ var embeddedFontsFS embed.FS
 var embeddedDriversFS embed.FS
 
 // Version
-const pp_version = "2.11.0"
+const pp_version = "3.0.0"
 
 // Supported teletext services
 const (
@@ -158,6 +164,7 @@ const (
 	DirMTVATXT          = "MTVA-TXT"   // Hungarian teletext
 	DirBMN1             = "BMN1"       // aka Bollentekst
 	DirCRYPTEXT         = "CRYPTEXT"   // live US public data, TTI pages (English), see tti.go
+	DirNEMETEXT         = "NEMETEXT"   // Jamie Nemeth's teletext service, git mirror of TTI pages (English), see tti.go
 	DirUD               = "UD"         // User Directory where user preferences are stored for the stand alone WiC64 edition
 	DirTELETEXT64       = "TELETEXT64" // Teletext 64 Ultimate's own Users's Guide as a Teletext service
 	DirTELETEXT64TTI    = "teletext64" // Host folder of the TTI files; deliberate lower case folder name - see teletext64GetTeletexPage in tti.go
@@ -169,10 +176,14 @@ const (
 	DirTLGZ_Historia    = "TLGZ-HIS"
 	DirTLGZ_Sport       = "TLGZ-SPO"
 	DirTLGZ_Polonia     = "TLGZ-SAT"
+	DirTLGZ_Polsat      = "TLGZ-POLSAT" // Gazeta TV Polsat, handled in telegazeta.go
 	DirAntena3          = "ANTENA3"
 	DirLaSexta          = "LASEXTA"
 	DirRTP              = "RTP"
 	DirTEXTAVARP        = "TEXTAVARP" // Iceland
+	DirRTVSLO           = "RTVSLO"    // Slovenia
+	DirHRT              = "HRT"       // Croatia
+
 	// RAI Televideo (Italy): National and regional services
 	DirRAI                       = "RAI"
 	DirRAI_ABRUZZO               = "RAI-ABRUZZO"
@@ -239,6 +250,7 @@ var handlers = map[string]http.HandlerFunc{
 	DirMTVATXT:          makeHandler(DirMTVATXT, mtvatxtGetTeletexPage),
 	DirBMN1:             makeHandler(DirBMN1, bmn1GetTeletexPage),
 	DirCRYPTEXT:         makeHandler(DirCRYPTEXT, cryptextGetTeletexPage),
+	DirNEMETEXT:         makeHandler(DirNEMETEXT, nemetextGetTeletexPage),
 	DirTELETEXT64:       makeHandler(DirTELETEXT64, teletext64GetTeletexPage),
 	DirTELETEKSTARCHIEF: makeHandler(DirTELETEKSTARCHIEF, teletekstarchiefGetTeletexPage),
 	DirTLGZ_TVP1:        makeHandler(DirTLGZ_TVP1, func(p string) bool { return tlgzGetTeletexPage(p, DirTLGZ_TVP1) }),
@@ -248,10 +260,13 @@ var handlers = map[string]http.HandlerFunc{
 	DirTLGZ_Historia:    makeHandler(DirTLGZ_Historia, func(p string) bool { return tlgzGetTeletexPage(p, DirTLGZ_Historia) }),
 	DirTLGZ_Sport:       makeHandler(DirTLGZ_Sport, func(p string) bool { return tlgzGetTeletexPage(p, DirTLGZ_Sport) }),
 	DirTLGZ_Polonia:     makeHandler(DirTLGZ_Polonia, func(p string) bool { return tlgzGetTeletexPage(p, DirTLGZ_Polonia) }),
+	DirTLGZ_Polsat:      makeHandler(DirTLGZ_Polsat, func(p string) bool { return tlgzGetTeletexPage(p, DirTLGZ_Polsat) }),
 	DirAntena3:          makeHandler(DirAntena3, func(p string) bool { return atrGetTeletexPage(p, DirAntena3) }),
 	DirLaSexta:          makeHandler(DirLaSexta, func(p string) bool { return atrGetTeletexPage(p, DirLaSexta) }),
 	DirRTP:              makeHandler(DirRTP, func(p string) bool { return rtpGetTeletexPage(p, DirRTP) }),
 	DirTEXTAVARP:        makeHandler(DirTEXTAVARP, textavarpGetTeletexPage),
+	DirRTVSLO:           makeHandler(DirRTVSLO, rtvsloGetTeletexPage),
+	DirHRT:              makeHandler(DirHRT, hrtGetTeletexPage),
 }
 
 // --- RAI Televideo: two versions (both WIP, not yet available) ---
@@ -342,11 +357,12 @@ type FastextLinks struct {
 
 // Data to store in the log file (CSV format)
 type LogEntry struct {
-	Date      string
-	Time      string
-	IPAddress string
-	Station   string
-	Page      string
+	Date      string `json:"date"`
+	Time      string `json:"time"`
+	IPAddress string `json:"ip"`
+	Station   string `json:"station"`
+	Page      string `json:"page"`
+	Type      string `json:"type"` // C64, TTI, U or DL
 }
 
 // Global channel for background logger
@@ -369,14 +385,32 @@ func startCSVLogger() {
 	}
 	defer file.Close()
 
+	// The same log as JSON Lines: one JSON object per line, easier to read for other programs (field names instead of
+	// column positions). The extension .jsonl tells that it is not one JSON document but one per line.
+	jsonPath := filepath.Join(dataDir, "pp-history.jsonl")
+	jsonFile, err := os.OpenFile(jsonPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	if err != nil {
+		fmt.Printf("JSON Logger Error: could not open %s: %v\n", jsonPath, err)
+	} else {
+		defer jsonFile.Close()
+	}
+
 	// Listen to incoming log data from the channel
 	for entry := range logChan {
-		logLine := fmt.Sprintf("%s,%s,%s,%s,%s\n",
+		if jsonFile != nil {
+			if line, err := json.Marshal(entry); err == nil {
+				if _, err := jsonFile.Write(append(line, '\n')); err != nil {
+					fmt.Printf("JSON Logger write error: %v\n", err)
+				}
+			}
+		}
+		logLine := fmt.Sprintf("%s,%s,%s,%s,%s,%s\n",
 			entry.Date,
 			entry.Time,
 			entry.IPAddress,
 			entry.Station,
 			entry.Page,
+			entry.Type,
 		)
 		if _, err := file.WriteString(logLine); err != nil {
 			fmt.Printf("CSV Logger write error: %v\n", err)
@@ -415,6 +449,7 @@ func logDownloadOnce(clientIP, filename string) {
 		IPAddress: clientIP,
 		Station:   StationDownloads,
 		Page:      filename,
+		Type:      "DL",
 	}:
 	default:
 		fmt.Println("CSV Logger warning: log queue is full, entry skipped.")
@@ -512,7 +547,9 @@ If you do not have one, you can request one here: https://developer.yle.fi/en/in
 			fmt.Printf("Could not create folder %s: %v\n", name, err)
 		}
 		mux.HandleFunc(fmt.Sprintf("/%s/{id}", name), handler)
-		mux.HandleFunc(fmt.Sprintf("/%s/{id}/T", name), handler) // TTI file of the page, see ttiout.go
+		mux.HandleFunc(fmt.Sprintf("/%s/{id}/T", name), handler)        // TTI output
+		mux.HandleFunc(fmt.Sprintf("/%s/{id}/U", name), handler)        // Translates page to English
+		mux.HandleFunc(fmt.Sprintf("/%s/{id}/U/{lang}", name), handler) // Translates page to another language, e.g. nl-NL
 	}
 
 	// Create UD folder (=User Data) for user config storage and register handler
@@ -596,6 +633,15 @@ If you do not have one, you can request one here: https://developer.yle.fi/en/in
 		}
 	}()
 
+	syncNemetextRepo()
+	go func() {
+		ticker := time.NewTicker(nemetextSyncInterval)
+		defer ticker.Stop()
+		for range ticker.C {
+			syncNemetextRepo()
+		}
+	}()
+
 	fmt.Printf("Teletext PetsciiProxy server v%v, serving on port %d\n", pp_version, port)
 
 	address := fmt.Sprintf(":%d", port)
@@ -614,10 +660,14 @@ func getPageName(r *http.Request, dirStation string) string {
 	timeStr := now.Format("15:04:05")
 	clientIP := getClientIP(r)
 
-	// log line starts with "TTI Request:" for a TTI file (ttiout.go), otherwise "C64 Request:" (the Teletext64U page format)
+	reqType := "C64"
 	if strings.HasSuffix(r.URL.Path, "/T") {
+		reqType = "TTI"
 		fmt.Print("TTI ")
 	} else {
+		if strings.HasSuffix(r.URL.Path, "/U") || strings.Contains(r.URL.Path, "/U/") {
+			reqType = "U"
+		}
 		fmt.Print("C64 ")
 	}
 	logPageRequest(dirStation, pageName)
@@ -630,6 +680,7 @@ func getPageName(r *http.Request, dirStation string) string {
 		IPAddress: clientIP,
 		Station:   dirStation,
 		Page:      pageName,
+		Type:      reqType,
 	}:
 	default:
 		// If buffer 100 overflow (DDOS?), prevent server from blocking
@@ -667,6 +718,7 @@ const stationRecheckInterval = 5 * time.Minute
 // a live network call. Currently only Chunkeytext. note: syncChunkytextRepo checks if there is a newer repo.
 var localOnlyStations = map[string]bool{
 	DirCHUNKYTEXT: true,
+	DirNEMETEXT:   true,
 	DirNOSNEWS:    true,
 	DirFORUM64:    true,
 }
@@ -748,19 +800,70 @@ func makeHandler(dirStation string, fetch fetchFunc) http.HandlerFunc {
 		}
 		ensurePage(dirStation, fetch, pageName)
 		if isTTI {
-			writeTTIResponse(w, dirStation, fetch, pageName)
+			writeTTIResponse(w, r, dirStation, fetch, pageName)
 			return
+		}
+		if lang, isU := translateRequest(r); isU {
+			if name, ok := translatePage(dirStation, pageName, lang); ok {
+				writeResponse(w, dirStation, name)
+				return
+			}
 		}
 		writeResponse(w, dirStation, pageName)
 	}
 }
 
-// A page name is a page number (3 characters: 1-8 and two hex digits, e.g. 100, 10B, 14a) with an optional subpage (1-4 digits)
+// A language for /U/<lang>: a language code (ISO 639-1), optionally with a country code ISO 3166-1, e.g. en, en-GB, nl-NL
+var translateLangRe = regexp.MustCompile(`^[A-Za-z]{2}(-[A-Za-z]{2})?$`)
+
+// The languages a client chooses by number (/U/<number>, the number is stored in the client's config). The numbers are
+// fixed: a new language is added at the end. 0 is the default (/U without a language).
+var translateLanguages = []string{
+	"en-GB", // 0 English (UK)
+	"en-US", // 1 English (US)
+	"hr-HR", // 2 Croatian
+	"da-DK", // 3 Danish
+	"nl-NL", // 4 Dutch
+	"fi-FI", // 5 Finnish
+	"fr-FR", // 6 French
+	"de-DE", // 7 German
+	"hu-HU", // 8 Hungarian
+	"is-IS", // 9 Icelandic
+	"it-IT", // 10 Italian
+	"nb-NO", // 11 Norwegian
+	"pl-PL", // 12 Polish
+	"pt-PT", // 13 Portuguese
+	"sl-SI", // 14 Slovenian
+	"es-ES", // 15 Spanish
+	"sv-SE", // 16 Swedish
+}
+
+func translateRequest(r *http.Request) (string, bool) {
+	if strings.HasSuffix(r.URL.Path, "/U") {
+		return translateLanguages[0], true
+	}
+	lang := r.PathValue("lang")
+	if n, err := strconv.Atoi(lang); err == nil { // a number from the client's config
+		if n < 0 || n >= len(translateLanguages) {
+			n = 0
+		}
+		return translateLanguages[n], true
+	}
+	if lang == "" || !translateLangRe.MatchString(lang) {
+		return "", false
+	}
+	if len(lang) == 5 {
+		return strings.ToLower(lang[:2]) + "-" + strings.ToUpper(lang[3:]), true
+	}
+	return strings.ToLower(lang), true
+}
+
+// a page number (3 characters: 1-8 and two hex digits, e.g. 100, 10B, 14a) with an optional subpage (1-4 digits)
 var pageNameRe = regexp.MustCompile(`^([1-8][0-9A-Fa-f]{2})(-[0-9]{1,4})?$`)
 
-// normalizePageName checks a requested page name before anything uses it, so the fetch functions (which split it at the '-')
-// always get "page-subpage". A page without a subpage gets "-0" (the first subpage): "273" -> "273-0".
-// Anything else ("abc", "27-", "273-x", "21550-0") is refused, so it never reaches a fetch function or the cache folder.
+// checks a requested page name before anything uses it, so the fetch functions (which split it at the '-') always get "page-subpage".
+// A page without a subpage gets "-0" (the first subpage): "273" -> "273-0". Anything else ("abc", "27-", "273-x", "21550-0") is refused,
+// so it never reaches a fetch function or the cache folder.
 func normalizePageName(pageName string) (string, bool) {
 	m := pageNameRe.FindStringSubmatch(pageName)
 	if m == nil {
@@ -772,7 +875,7 @@ func normalizePageName(pageName string) (string, bool) {
 	return pageName, true
 }
 
-// ensurePage fetches a page when the cached copy isn't fresh (and the station isn't marked offline)
+// fetches a page when the cached copy isn't fresh (and the station isn't marked offline)
 func ensurePage(dirStation string, fetch fetchFunc, pageName string) {
 	path := filepath.Join(dirStation, pageName)
 	if localOnlyStations[dirStation] {

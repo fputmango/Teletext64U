@@ -75,7 +75,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #define FONT_MOSAIC			((unsigned char*)0x9800) 					// 1K or 128 characters
 
 #define FONT_SIZE_1K		1024
-#define FONT_SIZE_LANG	896		// 7 languages x 16 char slots x 8 bytes/character (I added Polish language support in release 2.9.0)
+#define FONT_SIZE_LANG	1024	// 8 languages x 16 char slots x 8 bytes/character. Note: this is all that fits in $9000-$93FF; no other table 36 national subsets can be added!
 // characters per language (see Latin National Option Sub-sets, p115, https://www.etsi.org/deliver/etsi_i_ets/300700_300799/300706/01_60/ets_300706e01p.pdf)
 #define NAT_CHAR_COUNT	13
 
@@ -103,6 +103,13 @@ typedef char mlf_heap1_fits[(MLF_HEAP1_ADDR + MLF_HEAP1_SIZE <= FONT_G2_ADDR) ? 
 
 // I used to put the Pnnn pagenumber on 0,0. 1 is visually alignes better because most services use column 0 for setting a control code
 #define PAGENUMBER_X	1
+// colour of the page number top left: magenta while translation is on, as a sign that the text is translated automatically and that pages take longer to load
+#ifdef TRANSLATE
+static unsigned char pagenumber_color = SCREEN_COLOR_WHITE;	// set by the U key
+#define PAGENUMBER_COLOR	pagenumber_color
+#else
+#define PAGENUMBER_COLOR	SCREEN_COLOR_WHITE
+#endif
 
 static unsigned char stopwatch_enabled = false;
 
@@ -191,6 +198,10 @@ unsigned char cg_color[] = {
 #define PETSCIIPROXY_EXTRA (sizeof(PETSCIIPROXY) - sizeof(PETSCIIPROXY_HOST))
 
 static char host[16];	// IP-address of host server or URL
+
+#ifdef TRANSLATE
+bool translate_on = false;	// U key: pages are fetched translated (see txtlib.h)
+#endif
 
 // Fastext links: 3 chars+NUL for red/green/yellow/cyan bottom-row links
 static char FTL[4][4];
@@ -418,7 +429,8 @@ bool config_load(void) {
 		cputs("failed to open\r\n");
 		return false;
 	}
-	if (cbm_read(CBM_LOGICAL_FILE_NUMBER, &config, sizeof(Config)) != sizeof(Config)) {
+	// a config file of before 2.13 has no translang byte: one byte shorter (translang stays 0)
+	if (cbm_read(CBM_LOGICAL_FILE_NUMBER, &config, sizeof(Config)) < (int)sizeof(Config) - 1) {
 		cbm_close(CBM_LOGICAL_FILE_NUMBER);
 		cputs("read error\r\n");
 		return false;
@@ -832,8 +844,8 @@ void draw_popup_window(unsigned char x, unsigned char y, unsigned char w, unsign
 }
 
 static void item_draw(unsigned char i, unsigned char selected) {
-	char buf[MENU_ITEM_SIZE];
-	unsigned char fg = (open_folder == NO_FOLDER && menu_count[i] == 0) ? SCREEN_COLOR_BLUE : SCREEN_COLOR_BLACK;
+	char buf[MENU_BUF_SIZE];
+	unsigned char fg = menu_is_header(i) ? SCREEN_COLOR_BLUE : SCREEN_COLOR_BLACK;
 	unsigned char bg = (i == selected) ? SCREEN_COLOR_LIGHT_GREEN : SCREEN_COLOR_GRAY_3;
 
 	txt_draw_string(menu_item_name(i, buf), MENU_ITEM_COL(i), MENU_ITEM_ROW(i), fg, bg);
@@ -851,11 +863,19 @@ static unsigned char menu_run(unsigned char selected) {
 	unsigned char item_count = menu_item_count(), i, previous;
 	char key;
 
+#if MENU_BY_LANGUAGE
+	if (menu_prev_w) {	// clear the station window that was closed, including its shadow
+		clear_popup_canvas(menu_prev_x-1, menu_prev_y-1, menu_prev_w+3, menu_prev_h+3, SCREEN_COLOR_BLACK, SCREEN_COLOR_BLACK);
+		menu_prev_w = 0;
+	}
+	draw_popup_window(menu_win_x, menu_win_y, menu_win_w, MENU_WIN_HEIGHT, SCREEN_COLOR_GRAY_1, SCREEN_COLOR_GRAY_3);
+#else
 	if (open_folder == NO_FOLDER) {
 		draw_popup_window(MENU_X, MENU_Y, MENU_WIDTH, MENU_HEIGHT, SCREEN_COLOR_GRAY_1, SCREEN_COLOR_GRAY_3);
 	} else {
 		draw_popup_window(SUBMENU_X, submenu_row, SUBMENU_WIDTH, item_count+1, SCREEN_COLOR_GRAY_1, SCREEN_COLOR_GRAY_3);
 	}
+#endif
 	for (i=0; i<item_count; ++i) item_draw(i, selected);
 
 	while (1) {
@@ -868,6 +888,16 @@ static unsigned char menu_run(unsigned char selected) {
 			
 			if (mouse_raw_poll(&mouse_row, &mouse_col, &click_edges)) {
 				// The item under the pointer (NO_ITEM = none). Right column continues the numbering of the left one.
+#if MENU_BY_LANGUAGE
+				hover_item = mouse_row - (menu_win_y+1);
+				hover_col = mouse_col - (menu_win_x+1);
+				if (hover_item >= menu_col1) {
+					hover_item = NO_ITEM;
+				} else if (menu_col1 < item_count && hover_col >= MENU_ITEM_WIDTH + MENU_COLUMN_GAP) {	// right column (the gap column in between is no item)
+					hover_col -= MENU_ITEM_WIDTH + MENU_COLUMN_GAP;
+					hover_item += menu_col1;
+				}
+#else
 				if (open_folder == NO_FOLDER) {
 					hover_item = mouse_row - (MENU_Y+1);
 					hover_col = mouse_col - (MENU_X+1);
@@ -884,7 +914,8 @@ static unsigned char menu_run(unsigned char selected) {
 					hover_item = mouse_row - (submenu_row+1);
 					hover_col = mouse_col - (SUBMENU_X+1);
 				}
-				if (hover_col >= MENU_ITEM_WIDTH || hover_item >= item_count) hover_item = NO_ITEM;
+#endif
+				if (hover_col >= menu_item_width() || hover_item >= item_count) hover_item = NO_ITEM;
 				if (hover_item != NO_ITEM) {
 					// Hover moves the selection; only when pointer moved, so the keys still work
 					if (mouse_row != last_mouse_row || mouse_col != last_mouse_col) selected = hover_item;
@@ -1381,7 +1412,7 @@ signed char process_page_byte(int intchar) {
 		if (cycle_paused) {
 			update_cycle_stop_cont_indicator();
 		} else {
-			txt_draw_string(pp_LPageNum, PAGENUMBER_X, 0, 1, 0);
+			txt_draw_string(pp_LPageNum, PAGENUMBER_X, 0, PAGENUMBER_COLOR, 0);
 		}
 	}
 
@@ -1461,7 +1492,7 @@ void lpage_draw_row2(void) {
 	if (cycle_paused) {
 		update_cycle_stop_cont_indicator();
 	} else {
-		txt_draw_string(pp_LPageNum, PAGENUMBER_X, 0, 1, 0);
+		txt_draw_string(pp_LPageNum, PAGENUMBER_X, 0, PAGENUMBER_COLOR, 0);
 	}
 }
 #endif
@@ -2039,9 +2070,9 @@ void teletext_main_loop(int startPageNumber) {
 					++digitsEntered;
 				}
 				str[digitsEntered] = c;
-				txt_draw_string(str, PAGENUMBER_X+4, 0, 1, 0); // subpage number comes after pagenumber
+				txt_draw_string(str, PAGENUMBER_X+4, 0, PAGENUMBER_COLOR, 0); // subpage number comes after pagenumber
 				if (digitsEntered == 2) {
-					txt_draw_string("   ", PAGENUMBER_X+4, 0, 1, 0);
+					txt_draw_string("   ", PAGENUMBER_X+4, 0, PAGENUMBER_COLOR, 0);
 					currentSubpageNumber = newPageNumber;
 					newPageNumber = 0;
 					digitsEntered = 0;
@@ -2058,7 +2089,7 @@ void teletext_main_loop(int startPageNumber) {
 					++digitsEntered;
 				}
 				str[digitsEntered] = c;
-				txt_draw_string(str, PAGENUMBER_X, 0, 1, 0);
+				txt_draw_string(str, PAGENUMBER_X, 0, PAGENUMBER_COLOR, 0);
 				if (newPageNumber > 99) {
 					push(currentPageNumber);
 					currentPageNumber = newPageNumber;
@@ -2101,7 +2132,7 @@ void teletext_main_loop(int startPageNumber) {
 				case KEY_POUND:
 					subpage_input_mode = true;
 					strcpy(str, "/--");
-					txt_draw_string(str, PAGENUMBER_X+4, 0, 1, 0); // subpage number comes after pagenumber
+					txt_draw_string(str, PAGENUMBER_X+4, 0, PAGENUMBER_COLOR, 0); // subpage number comes after pagenumber
 					break;
 				case KEY_COMMA: //prev subpage
 					if (currentSubpageNumber > 1) {
@@ -2186,6 +2217,13 @@ void teletext_main_loop(int startPageNumber) {
 				case KEY_R: // refresh page
 					get_teletext_page(currentPageNumber, currentSubpageNumber);
 					break;
+#ifdef TRANSLATE
+				case KEY_U: // translation on/off toggle, and fetch the page again
+					translate_on = !translate_on;
+					pagenumber_color = translate_on ? SCREEN_COLOR_PURPLE : SCREEN_COLOR_WHITE;
+					get_teletext_page(currentPageNumber, currentSubpageNumber);
+					break;
+#endif
 				case KEY_SLASH:			// select next station
 				case KEY_QUESTION:	// select prev station
 					if (c == KEY_SLASH) {

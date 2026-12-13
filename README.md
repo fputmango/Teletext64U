@@ -6,6 +6,8 @@ The program also runs on a stock C64/C128 in C64 mode with a WiC64, a Meatloaf o
 
 Teletext 64 Ultimate has its own dedicated server at petsciiproxy.nl, so you don't need to run a local server. The program is availalble on the WiC64 Portal and also runs in VICE emulator!
 
+The latest big feature is the Universal Translator. When enabled, Teletext pages will be translated to your own preferred language. This means that you can read any of the supported services!
+
 ### Currently supporting:
 
 | Service | Country |
@@ -42,6 +44,10 @@ Teletext 64 Ultimate has its own dedicated server at petsciiproxy.nl, so you don
 |RTP Teletexto |Portugal |
 |CRYPTEXT |USA |
 |RÚV Textavarp |Iceland |
+|Gazeta TV Polsat |Poland |
+|RTV SLO Teletekst |Slovenia |
+|HRT Teletekst |Croatia |
+|Nemetext |UK |
 
 **Screenshots of every service can be found here: [overview](SERVICES.md)**
  
@@ -71,6 +77,7 @@ Although the C64U has excellent networking capabilities, it unfortunately is res
 - Mouse support - click page numbers and fastext links, use the tiny mouse menu for more navigation options. And a Amiga Workbench 1.3 style mouse pointer.
 - Print a Teletext page - Only Commodore MPS printers are supported.
 - National subset characters (ETS 300 706, table 36) and additional G2 national characters per language (from release 2.10 and above).
+- Universal Translator - translates a Teletext page into another language. This is huge, because everone can read pages from any of the offered national services.
 
 ## Tools used for this project
 - Xcode, CC65 (C/asm Teletext64U), Visual Studio Code (Go language PetsciiProxy server), CharPad (character sets), spritemate.com (for drawing the mouse pointer) 
