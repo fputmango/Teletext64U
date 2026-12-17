@@ -2,6 +2,9 @@
 //
 // German Teletext service
 //
+// ZDFtext is offline since 23-10-2026
+// the code now checks once a day if the server is up or not
+//
 // Copyright (C) 2026 Frank Putman
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -18,6 +21,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/net/html"
@@ -74,7 +78,32 @@ func setHeaders(req *http.Request, referer string) {
 	}
 }
 
+const zdfGoneRecheck = 24 * time.Hour
+
+var (
+	zdfGoneMu    sync.Mutex
+	zdfGoneUntil time.Time
+)
+
+func zdfIsGone() bool {
+	zdfGoneMu.Lock()
+	defer zdfGoneMu.Unlock()
+	return time.Now().Before(zdfGoneUntil)
+}
+
+func zdfMarkGone(target string) {
+	zdfGoneMu.Lock()
+	defer zdfGoneMu.Unlock()
+	zdfGoneUntil = time.Now().Add(zdfGoneRecheck)
+	fmt.Printf(">>ZDF: teletext.zdf.de redirects to %s; the ZDF stations serve their saved pages, next check %s\n",
+		target, zdfGoneUntil.Format("2006-01-02 15:04"))
+}
+
 func zdftextGetTeletexPage(pageNr string, zdfStation string, dirStation string) bool {
+	if zdfIsGone() {
+		return false
+	}
+
 	var url string
 	parts := strings.Split(pageNr, "-")
 	subPage, _ := strconv.Atoi(parts[1])
@@ -115,6 +144,11 @@ func zdftextGetTeletexPage(pageNr string, zdfStation string, dirStation string) 
 	resp, err := client.Do(req)
 	if err != nil {
 		fmt.Println(">>err: client.Do(req):", err)
+		return false
+	}
+	if host := resp.Request.URL.Host; host != "teletext.zdf.de" { // redirected away from the teletext site
+		resp.Body.Close()
+		zdfMarkGone(host)
 		return false
 	}
 	if resp.StatusCode != 200 {

@@ -83,6 +83,8 @@ var jeugdjournaalStoryTpl []byte
 var nosnewsMasterTpl []byte
 
 const nosNewsPollInterval = 1 * time.Minute
+const nosNewsRetryInterval = 5 * time.Minute // after a failed poll: feed being slow or down, don't ask every minute
+const nosNewsPollWait = 2 * time.Second      // a page waits at most this long for a poll, then uses the articles it has
 
 const nosNewsMasterPage = 100
 
@@ -199,12 +201,16 @@ type nosNewsCategory struct {
 	storyTpl    []byte
 	store       *nosNewsStore
 
-	pollMu     sync.Mutex
-	lastPolled time.Time
+	pollMu         sync.Mutex
+	lastPolled     time.Time
+	pollIsRunning  bool
+	lostPollfailed bool
 }
 
 // maxItems 20 is also the max number of items on the actual RSS feed
-// the trailing dots in the displayName are removed on the index and story pages.
+// lastPage leaves spare numbers (up to the next index page, at most 20): a number that is freed comes back only after the spare
+// numbers have been used, so a story number on an index page that was just read doesn't get another article.
+// Note: the trailing dots in the displayName are removed on the index and story pages.
 var nosNewsCategories = []*nosNewsCategory{
 	{
 		name:        "algemeen",
@@ -212,7 +218,7 @@ var nosNewsCategories = []*nosNewsCategory{
 		feedURL:     "https://feeds.nos.nl/nosnieuwsalgemeen",
 		indexPage:   101,
 		firstPage:   102,
-		lastPage:    121,
+		lastPage:    129,
 		maxItems:    20,
 		indexTpl:    nosnieuwsIndexTpl,
 		storyTpl:    nosnieuwsStoryTpl,
@@ -223,7 +229,7 @@ var nosNewsCategories = []*nosNewsCategory{
 		feedURL:     "https://feeds.nos.nl/nosnieuwsbinnenland",
 		indexPage:   130,
 		firstPage:   131,
-		lastPage:    150,
+		lastPage:    159,
 		maxItems:    20,
 		indexTpl:    nosnieuwsIndexTpl,
 		storyTpl:    nosnieuwsStoryTpl,
@@ -234,7 +240,7 @@ var nosNewsCategories = []*nosNewsCategory{
 		feedURL:     "https://feeds.nos.nl/nosnieuwsbuitenland",
 		indexPage:   160,
 		firstPage:   161,
-		lastPage:    180,
+		lastPage:    199,
 		maxItems:    20,
 		indexTpl:    nosnieuwsIndexTpl,
 		storyTpl:    nosnieuwsStoryTpl,
@@ -245,7 +251,7 @@ var nosNewsCategories = []*nosNewsCategory{
 		feedURL:     "https://feeds.nos.nl/nosnieuwspolitiek",
 		indexPage:   200,
 		firstPage:   201,
-		lastPage:    220,
+		lastPage:    229,
 		maxItems:    20,
 		indexTpl:    nosnieuwsIndexTpl,
 		storyTpl:    nosnieuwsStoryTpl,
@@ -256,7 +262,7 @@ var nosNewsCategories = []*nosNewsCategory{
 		feedURL:     "https://feeds.nos.nl/nosnieuwseconomie",
 		indexPage:   230,
 		firstPage:   231,
-		lastPage:    250,
+		lastPage:    259,
 		maxItems:    20,
 		indexTpl:    nosnieuwsIndexTpl,
 		storyTpl:    nosnieuwsStoryTpl,
@@ -267,7 +273,7 @@ var nosNewsCategories = []*nosNewsCategory{
 		feedURL:     "https://feeds.nos.nl/nosnieuwsopmerkelijk",
 		indexPage:   260,
 		firstPage:   261,
-		lastPage:    280,
+		lastPage:    299,
 		maxItems:    20,
 		indexTpl:    nosnieuwsIndexTpl,
 		storyTpl:    nosnieuwsStoryTpl,
@@ -278,7 +284,7 @@ var nosNewsCategories = []*nosNewsCategory{
 		feedURL:     "https://feeds.nos.nl/nosnieuwskoningshuis",
 		indexPage:   300,
 		firstPage:   301,
-		lastPage:    320,
+		lastPage:    329,
 		maxItems:    20,
 		indexTpl:    koningshuisIndexTpl,
 		storyTpl:    koningshuisStoryTpl,
@@ -289,7 +295,7 @@ var nosNewsCategories = []*nosNewsCategory{
 		feedURL:     "https://feeds.nos.nl/nosnieuwscultuurenmedia",
 		indexPage:   330,
 		firstPage:   331,
-		lastPage:    350,
+		lastPage:    359,
 		maxItems:    20,
 		indexTpl:    nosnieuwsIndexTpl,
 		storyTpl:    nosnieuwsStoryTpl,
@@ -300,7 +306,7 @@ var nosNewsCategories = []*nosNewsCategory{
 		feedURL:     "https://feeds.nos.nl/nosnieuwstech",
 		indexPage:   360,
 		firstPage:   361,
-		lastPage:    380,
+		lastPage:    399,
 		maxItems:    20,
 		indexTpl:    nosnieuwsIndexTpl,
 		storyTpl:    nosnieuwsStoryTpl,
@@ -311,7 +317,7 @@ var nosNewsCategories = []*nosNewsCategory{
 		feedURL:     "https://feeds.nos.nl/nossportalgemeen",
 		indexPage:   600,
 		firstPage:   601,
-		lastPage:    620,
+		lastPage:    629,
 		maxItems:    20,
 		indexTpl:    nossportIndexTpl,
 		storyTpl:    nossportStoryTpl,
@@ -322,7 +328,7 @@ var nosNewsCategories = []*nosNewsCategory{
 		feedURL:     "https://feeds.nos.nl/nosvoetbal",
 		indexPage:   630,
 		firstPage:   631,
-		lastPage:    650,
+		lastPage:    659,
 		maxItems:    20,
 		indexTpl:    nossportIndexTpl,
 		storyTpl:    nossportStoryTpl,
@@ -333,7 +339,7 @@ var nosNewsCategories = []*nosNewsCategory{
 		feedURL:     "https://feeds.nos.nl/nossportwielrennen",
 		indexPage:   660,
 		firstPage:   661,
-		lastPage:    680,
+		lastPage:    699,
 		maxItems:    20,
 		indexTpl:    nossportIndexTpl,
 		storyTpl:    nossportStoryTpl,
@@ -344,7 +350,7 @@ var nosNewsCategories = []*nosNewsCategory{
 		feedURL:     "https://feeds.nos.nl/nossporttennis",
 		indexPage:   700,
 		firstPage:   701,
-		lastPage:    720,
+		lastPage:    729,
 		maxItems:    20,
 		indexTpl:    nossportIndexTpl,
 		storyTpl:    nossportStoryTpl,
@@ -355,7 +361,7 @@ var nosNewsCategories = []*nosNewsCategory{
 		feedURL:     "https://feeds.nos.nl/nossportschaatsen",
 		indexPage:   730,
 		firstPage:   731,
-		lastPage:    750,
+		lastPage:    759,
 		maxItems:    20,
 		indexTpl:    nossportIndexTpl,
 		storyTpl:    nossportStoryTpl,
@@ -366,7 +372,7 @@ var nosNewsCategories = []*nosNewsCategory{
 		feedURL:     "https://feeds.nos.nl/nossportformule1",
 		indexPage:   760,
 		firstPage:   761,
-		lastPage:    780,
+		lastPage:    799,
 		maxItems:    20,
 		indexTpl:    nossportIndexTpl,
 		storyTpl:    nossportStoryTpl,
@@ -377,7 +383,7 @@ var nosNewsCategories = []*nosNewsCategory{
 		feedURL:     "https://feeds.nos.nl/nieuwsuuralgemeen",
 		indexPage:   400,
 		firstPage:   401,
-		lastPage:    420,
+		lastPage:    440,
 		maxItems:    20,
 		indexTpl:    nieuwsuurIndexTpl,
 		storyTpl:    nieuwsuurStoryTpl,
@@ -388,7 +394,7 @@ var nosNewsCategories = []*nosNewsCategory{
 		feedURL:     "https://feeds.nos.nl/nosop3",
 		indexPage:   800,
 		firstPage:   801,
-		lastPage:    820,
+		lastPage:    840,
 		maxItems:    20,
 		indexTpl:    nosnieuwsIndexTpl,
 		storyTpl:    nosnieuwsStoryTpl,
@@ -399,7 +405,7 @@ var nosNewsCategories = []*nosNewsCategory{
 		feedURL:     "https://feeds.nos.nl/jeugdjournaal",
 		indexPage:   850,
 		firstPage:   851,
-		lastPage:    870,
+		lastPage:    890,
 		maxItems:    20,
 		indexTpl:    jeugdjournaalIndexTpl,
 		storyTpl:    jeugdjournaalStoryTpl,
@@ -412,29 +418,52 @@ func init() {
 	}
 }
 
-// Refreshes the category's feed, but only if it's actually been requested and the last poll is older than
-// nosNewsPollInterval. No requests means no network traffic. The mutex makes sure a burst of concurrent
-// requests only triggers one live fetch, not one each.
+// Refreshes the category's feed, but only if it's actually been requested and the last poll is older than nosNewsPollInterval
+// (nosNewsRetryInterval after a failed poll). No requests means no network traffic. Only one poll runs at a time, so a burst of
+// concurrent requests only triggers one live fetch. The page waits at most nosNewsPollWait for the poll: when the feed is slow,
+// the page is made from the articles already known and the poll finishes in the background. Only the very first poll (no articles
+// yet) is waited for.
 func (c *nosNewsCategory) pollIfStale() {
 	c.pollMu.Lock()
-	stale := time.Since(c.lastPolled) >= nosNewsPollInterval
+	interval := nosNewsPollInterval
+	if c.lostPollfailed {
+		interval = nosNewsRetryInterval
+	}
+	stale := !c.pollIsRunning && time.Since(c.lastPolled) >= interval
 	if stale {
 		c.lastPolled = time.Now()
+		c.pollIsRunning = true
 	}
 	c.pollMu.Unlock()
 	if !stale {
 		return
 	}
-	c.poll()
+	done := make(chan struct{})
+	go func() {
+		ok := c.poll()
+		c.pollMu.Lock()
+		c.pollIsRunning, c.lostPollfailed = false, !ok
+		c.pollMu.Unlock()
+		close(done)
+	}()
+	if len(c.store.list()) == 0 {
+		<-done
+		return
+	}
+	select {
+	case <-done:
+	case <-time.After(nosNewsPollWait):
+	}
 }
 
-func (c *nosNewsCategory) poll() {
+func (c *nosNewsCategory) poll() bool {
 	items, err := fetchNOSFeed(c.feedURL)
 	if err != nil {
 		fmt.Println("NOSNEWS: fetch error for", c.name, err)
-		return
+		return false
 	}
 	c.store.update(items, c.maxItems)
+	return true
 }
 
 // --- feed fetching / parsing ---

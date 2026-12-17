@@ -33,6 +33,8 @@ var forum64IndexTpl []byte
 var forum64StoryTpl []byte
 
 const forum64PollInterval = 1 * time.Minute
+const forum64RetryInterval = 5 * time.Minute // after a failed poll (forum64.de being slow or down)
+const forum64PollWait = 2 * time.Second      // a page waits at most this long for a poll, then uses the threads
 const forum64TemplateRows = 24
 
 type forum64Thread struct {
@@ -64,9 +66,9 @@ func (s *forum64Store) update(fresh []*forum64Thread, maxItems int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	byGUID := make(map[string]*forum64Thread, len(s.threads))
-	for _, t := range s.threads {
-		byGUID[t.guid] = t
+	byGUID := make(map[string]int, len(s.threads)) // guid -> index in s.threads
+	for i, t := range s.threads {
+		byGUID[t.guid] = i
 	}
 
 	var newOnes []*forum64Thread
@@ -76,15 +78,18 @@ func (s *forum64Store) update(fresh []*forum64Thread, maxItems int) {
 			continue
 		}
 		// A thread's GUID never changes when someone posts a new reply to it - only its
-		// <dc:creator>/<slash:comments>/<content:encoded> do, since those describe the LATEST
-		// reply, not the thread itself
-		if existing, ok := byGUID[it.guid]; ok {
-			existing.title = it.title
-			existing.creator = it.creator
-			existing.comments = it.comments
-			existing.pubTime = it.pubTime
-			existing.paragraphs = it.paragraphs
-			existing.lastReply = it.lastReply
+		// <dc:creator>/<slash:comments>/<content:encoded> do, since those describe the LATEST reply, not the thread itself
+		// A changed thread is a new copy: a page that is being rendered at the same moment (poll runs in background) keeps
+		// reading the old copy.
+		if i, ok := byGUID[it.guid]; ok {
+			upd := *s.threads[i]
+			upd.title = it.title
+			upd.creator = it.creator
+			upd.comments = it.comments
+			upd.pubTime = it.pubTime
+			upd.paragraphs = it.paragraphs
+			upd.lastReply = it.lastReply
+			s.threads[i] = &upd
 			continue
 		}
 		if seenNew[it.guid] {
@@ -154,8 +159,10 @@ type forum64Category struct {
 	storyTpl    []byte
 	store       *forum64Store
 
-	pollMu     sync.Mutex
-	lastPolled time.Time
+	pollMu         sync.Mutex
+	lastPolled     time.Time
+	pollIsRunning  bool
+	lostPollfailed bool
 }
 
 var forum64Categories = []*forum64Category{
@@ -165,7 +172,7 @@ var forum64Categories = []*forum64Category{
 		feedURL:     "https://www.forum64.de/index.php?thread-list-rss-feed/",
 		indexPage:   100,
 		firstPage:   101,
-		lastPage:    120,
+		lastPage:    140, // 20 more numbers than threads: a freed number comes back only after 20 new threads
 		maxItems:    20,
 		indexTpl:    forum64IndexTpl,
 		storyTpl:    forum64StoryTpl,
@@ -178,28 +185,51 @@ func init() {
 	}
 }
 
-// pollIfStale refreshes the category's feed, but only if it's actually been requested and the last poll is
-// older than forum64PollInterval - no requests means no network traffic, same no-background-ticker convention as NOSNEWS.
+// Refreshes the category's feed, but only if it's actually been requested and the last poll is older than forum64PollInterval
+// (forum64RetryInterval after a failed poll) - no requests means no network traffic (same no-background-ticker convention as NOSNEWS).
+// The page waits at most forum64PollWait for the poll: when forum64.de is slow, the page is made from the threads already known and the
+// poll finishes in the background. Only the very first poll (no threads yet) is waited for.
 func (c *forum64Category) pollIfStale() {
 	c.pollMu.Lock()
-	stale := time.Since(c.lastPolled) >= forum64PollInterval
+	interval := forum64PollInterval
+	if c.lostPollfailed {
+		interval = forum64RetryInterval
+	}
+	stale := !c.pollIsRunning && time.Since(c.lastPolled) >= interval
 	if stale {
 		c.lastPolled = time.Now()
+		c.pollIsRunning = true
 	}
 	c.pollMu.Unlock()
 	if !stale {
 		return
 	}
-	c.poll()
+	done := make(chan struct{})
+	go func() {
+		ok := c.poll()
+		c.pollMu.Lock()
+		c.pollIsRunning, c.lostPollfailed = false, !ok
+		c.pollMu.Unlock()
+		close(done)
+	}()
+	if len(c.store.list()) == 0 {
+		<-done
+		return
+	}
+	select {
+	case <-done:
+	case <-time.After(forum64PollWait):
+	}
 }
 
-func (c *forum64Category) poll() {
+func (c *forum64Category) poll() bool {
 	items, err := fetchForum64Feed(c.feedURL)
 	if err != nil {
 		fmt.Println("FORUM64: fetch error for", c.name, err)
-		return
+		return false
 	}
 	c.store.update(items, c.maxItems)
+	return true
 }
 
 // --- feed fetching / parsing ---

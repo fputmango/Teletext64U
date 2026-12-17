@@ -8,10 +8,13 @@ and the various Teletext services.
 
 [Teletext services]  <--HTTPS--> [PetsciiProxy] <--HTTP--> [Commodore 64/other clients]
 
+From release 3.1 it also acts as a Teletext BBS supporting both PETSCII and ANSI.
+
 Functionality:
 - HTTPS/HTTP middle man proxy
 - Default listening port is 8080; user can override this by starting to program with a parameter
 - Parser/transformer
+- Teletext BBS
 
 Supported teletext services:
 
@@ -45,10 +48,10 @@ Supported teletext services:
 - TEXTAVARP (Iceland, Icelandic)
 
 == Other languages ==
-- BMN1 Bollentekst (The Netherlands, Dutch)
 - NOS Teletekst / NOS-TT (The Netherlands, Dutch)
 - NOS Nieuws (The Netherlands, Dutch, RSS feed)
 - NOS Archief / teletekstarchief.nl (The Netherlands, Dutch, an archive filled with historic pages from 1980 and later)
+- BMN1 Bollentekst (The Netherlands, Dutch)
 - RTS Un, RTS Deux (Switzerland, French)
 - RSI LA 1, RSI LA 2 (Switzerland, Italian)
 - MTVA Text (Hungary, Hungarian)
@@ -123,7 +126,7 @@ var embeddedFontsFS embed.FS
 var embeddedDriversFS embed.FS
 
 // Version
-const pp_version = "3.0.0"
+const pp_version = "3.1.0"
 
 // Supported teletext services
 const (
@@ -518,6 +521,8 @@ func main() {
 For the Finnish Yle Teksti-TV service to work you have to use your personal API-key. 
 If you do not have one, you can request one here: https://developer.yle.fi/en/index.html`)
 
+	bbsPtr := flag.Int("bbs", 0, "Port number of the teletext BBS for terminal programs (0 = off)")
+
 	flag.Parse()
 	port := *portPtr
 	tekstiAPIkey = *keyPtr
@@ -643,6 +648,9 @@ If you do not have one, you can request one here: https://developer.yle.fi/en/in
 	}()
 
 	fmt.Printf("Teletext PetsciiProxy server v%v, serving on port %d\n", pp_version, port)
+	if *bbsPtr > 0 && *bbsPtr <= 65535 {
+		go startBBS(*bbsPtr)
+	}
 
 	address := fmt.Sprintf(":%d", port)
 	err = http.ListenAndServe(address, ipLoggingMiddleware(mux))
@@ -785,6 +793,7 @@ func recordFetchResult(dirStation string, reachable bool) {
 // builds HTTP handler for one station: parse the requested page name, then either serve a still-fresh cached copy, skip the fetch
 // because the station is in its offline cooldown, or run the station's fetch function and record whether it actually reached the backend.
 func makeHandler(dirStation string, fetch fetchFunc) http.HandlerFunc {
+	stationFetch[dirStation] = fetch // also used by the teletext BBS
 	return func(w http.ResponseWriter, r *http.Request) {
 		pageName, ok := normalizePageName(getPageName(r, dirStation))
 		if !ok {

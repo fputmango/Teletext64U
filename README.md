@@ -4,7 +4,7 @@ Teletext program showing live pages from the internet for the Commodore 64 Ultim
 
 The program also runs on a stock C64/C128 in C64 mode with a WiC64, a Meatloaf or an Ultimate II+ cartridge.
 
-Teletext 64 Ultimate has its own dedicated server at petsciiproxy.nl, so you don't need to run a local server. The program is availalble on the WiC64 Portal and also runs in VICE emulator!
+Teletext 64 Ultimate has its own dedicated server at petsciiproxy.nl, so you don't need to run a local server. The program is availalble on the WiC64 Portal and also runs in VICE emulator! 
 
 The latest big feature is the Universal Translator. When enabled, Teletext pages will be translated to your own preferred language. This means that you can read any of the supported services!
 
@@ -48,6 +48,7 @@ The latest big feature is the Universal Translator. When enabled, Teletext pages
 |RTV SLO Teletekst |Slovenia |
 |HRT Teletekst |Croatia |
 |Nemetext |UK |
+|RAI Televideo + all regional RAI services |Italy |
 
 **Screenshots of every service can be found here: [overview](SERVICES.md)**
  

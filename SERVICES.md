@@ -29,6 +29,7 @@ The station select menu has two levels. If a service has more variants, they are
 - [Poland](#poland)
 - [Spain](#spain)
 - [Portugal](#portugal)
+- [Italy](#italy)
 - [United States of America](#usa)
 
 ## The Netherlands
@@ -199,6 +200,21 @@ The station select menu has two levels. If a service has more variants, they are
 <td width="50%"></td>
 </tr>
 </table>
+
+## Italy
+
+Note: the .go source is not provided yet. RAI is only available on petsciiproxy.nl and is considered a test version which uses the general imagetxt.go conversion method. In a future this will be replaced by a dedicated .go file which will offer much better compatibility with the RAI Televideo service and is being developed by **Giancarlo Traccitto**.
+
+<table>
+<tr>
+<td align="center" width="50%"><a href="images/services/RAIP100.png"><img src="images/services/RAIP100.png" width="384" alt="RAI Televideo teletext page 100"></a><br><b>RAI Televideo - Nazionale</b><br>The national teletext service</td>
+<td width="50%"></td>
+</tr><tr>
+<td align="center" width="50%"><a href="images/services/RAITOSCANAP300.png"><img src="images/services/RAITOSCANAP300.png" width="384" alt="RAI Televideo teletext page 100"></a><br><b>RAI Televideo - Sample of a regional service</b><br>All regional services are supported: Alto Adige, Abruzzo, Basilicata, Calabria, Campania, Emilia Romagna, Friuli V.G., Lazio, Liguria, Lombardia, Marche, Molise, Piemonte, Puglia, Sardegna, Sicilia, Toscana, Trentino, Umbria, Valle D'Aosta, Veneto</td>
+<td width="50%"></td>
+</tr>
+</table>
+
 
 ## USA
 

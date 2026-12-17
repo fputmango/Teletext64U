@@ -1,6 +1,26 @@
 # **Teletext64U** changelog
 
-## [3.0.0] - 2026-12-?
+## [3.1.0] - 2026-12-17
+
+### New: PetsciiProxy Teletext BBS
+- Connect to petsciiproxy.nl port 6400 from any BBS or terminal program. It supports both PETSCII and ANSI.
+- Start your own PetsciiProxy with -bbs [port number] and you'll see this message at startup: 'Teletext BBS: callers welcome on port 6400'
+- The BBS feature was requested by ChrisKewl.
+- AI disclosure: This new feature (bbs.go) was made by Claude using Opus 5.5 Medium.
+
+### Fixed
+- NOSNEWS and FORUM64 used row 25 (the Fastext row) as a normal Teletext row. The according template .bin files where adjusted: the last row and the row before that were simply swapped.
+
+### Changed
+- ZDftext is offlince since 23-10-2026; petsciiproxy now checks once a day if it is online. If not, it will serve the old pages and checks again after 24hrs.
+
+### Note
+- You can also enjoy all the Teletext services supported by PetsciiProxy via this website: https://bollenstreekmedianetwerk.nl/ttxweb/?page=101&service=NOS-TT
+- Choose any station via the user interface.
+- How this works: PetsciiProxy's TTI output is used as input for ttxweb.
+
+
+## [3.0.0] - 2026-12-13
 
 ### New
 - Universal Translator - translates a teletext page into another language. PetsciiProxy calls Anthtropic's Haiku 5.5 via an API with instructions and constraints on how to translate, in such a way that the translated text fits and respects the lay-out and control codes of the original Page. Translations take about 2 to 5 seconds per page, depending on the number of translation retries needed. 
@@ -12,6 +32,7 @@
 - New station: RTV SLO Teletekst (Slovenia)
 - New station: HRT Teletekst (Croatia)
 - New station: Nemetext (UK) - a TTI based service from Jamie Nemeth: https://www.jamienemeth.co.uk/
+- (edited) New station: RAI Televideo with all it's regional services (Italy). Note: the .go source is not provided yet. RAI is only available on petsciiproxy.nl and is considered a test version which uses the general imagetxt.go conversion method. In a future this will be replaced by a dedicated .go file which will offer much better compatibility with the RAI Televideo service and is being developed by Giancarlo Traccitto.
 
 ### Changed
 - Station select menu: The first window shows languages/regions. The second window the stations. Note: the previous menu system is still available in code, and can be activated with a compiler switch.

@@ -24,6 +24,7 @@
 !/PetsciiProxy/ardtext.go
 !/PetsciiProxy/atresmedia.go
 !/PetsciiProxy/atresmedia_glyphs.go
+!/PetsciiProxy/bbs.go
 !/PetsciiProxy/common.go
 !/PetsciiProxy/dr.go
 !/PetsciiProxy/forum64.go
