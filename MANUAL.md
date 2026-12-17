@@ -22,6 +22,7 @@
 |? | Switch station backward |
 |M | Station select menu - Navigate: cursor left/right, up/down or type first letter for quick select; RETURN selects station |
 |C | Shows/hides concealed text |
+|U | Universal Translator (ON/OFF toggle) |
 |F1 | Fastext red |
 |F3 | Fastext green |
 |F5 | Fastext yellow |
