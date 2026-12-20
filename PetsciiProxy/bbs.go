@@ -925,9 +925,14 @@ func bbsMosaicBits(m byte) (g [8]byte) {
 
 // the character closest to a picture, and whether it is reversed (or, in ANSI, the colours swapped)
 func bbsMatch(target [8]byte, glyphs []bbsGlyph) (byte, bool) {
+	return bbsMatchWith(target, glyphs, []bool{false, true})
+}
+
+// inverts: false = the character as it is, true = its reverse; on a tie the first wins
+func bbsMatchWith(target [8]byte, glyphs []bbsGlyph, inverts []bool) (byte, bool) {
 	best, bestCode, bestInv := 65, byte(' '), false
-	for _, g := range glyphs {
-		for _, inv := range []bool{false, true} {
+	for _, inv := range inverts {
+		for _, g := range glyphs {
 			d := 0
 			for r := 0; r < 8; r++ {
 				x := g.bits[r]
@@ -1121,6 +1126,25 @@ func bbsPlain(r rune) rune {
 var ansiFG = [9]string{"30", "1;31", "1;32", "1;33", "1;34", "1;35", "1;36", "1;37", "33"}
 var ansiBG = [9]string{"40", "41", "42", "43", "44", "45", "46", "47", "43"}
 
+// the dark foreground colours, the same as the background colours
+var ansiFGDark = [9]string{"30", "31", "32", "33", "34", "35", "36", "37", "33"}
+
+// ansiDarkMosaic: a mosaic is drawn in the dark variant of its colour when that colour is the background colour of a
+// cell next to it. ANSI only has dark background colours, and a teletext bar is often a background (behind its text)
+// with mosaic lines in the same colour above and below it; in the bright colour those lines would look different.
+func ansiDarkMosaic(sc *bbsScreen, r, c int, colour byte) bool {
+	if colour == 0 {
+		return false
+	}
+	for _, d := range [][2]int{{-1, 0}, {1, 0}, {0, -1}, {0, 1}} {
+		rr, cc := r+d[0], c+d[1]
+		if rr >= 0 && rr < 25 && cc >= 0 && cc < 40 && sc[rr][cc].bg == colour {
+			return true
+		}
+	}
+	return false
+}
+
 // the block characters of CP437
 var cp437Glyphs = []bbsGlyph{
 	{' ', [8]byte{}},
@@ -1130,9 +1154,18 @@ var cp437Glyphs = []bbsGlyph{
 	{0xDE, bbsRows(0, 7, 0x0F)}, // right half
 	{0xC4, bbsRows(3, 4, 0xFF)}, // horizontal line
 	{0xFE, bbsRows(2, 5, 0x3C)}, // small square
+	{0xDB, bbsRows(0, 7, 0xFF)}, // full block (otherwise a space with swapped colours: the dark background colour)
 }
 
-var cp437Mosaic, _ = bbsMosaicTable(cp437Glyphs)
+// In ANSI a character is never reversed (colours swapped): that would put the mosaic colour in the background, and
+// ANSI background colours are the dark ones (teletext yellow would become brown). CP437 has the halves and the full
+// block, so the shapes hardly suffer.
+var cp437Mosaic = func() (t [64]byte) {
+	for m := range t {
+		t[m], _ = bbsMatchWith(bbsMosaicBits(byte(m)), cp437Glyphs, []bool{false})
+	}
+	return
+}()
 
 // letters CP437 has
 var cp437Letters = map[rune]byte{
@@ -1161,11 +1194,11 @@ func bbsANSI(sc *bbsScreen, clear bool) []byte {
 			cell := sc[r][c]
 			var ch byte
 			fg, bg := cell.fg, cell.bg
+			fgCode := ansiFG[fg]
 			if cell.isMosaic {
-				g := cp437Mosaic[cell.mosaic&63]
-				ch = g.code
-				if g.inv { // the character with the colours swapped
-					fg, bg = bg, fg
+				ch = cp437Mosaic[cell.mosaic&63]
+				if ansiDarkMosaic(sc, r, c, cell.fg) {
+					fgCode = ansiFGDark[fg]
 				}
 			} else if p, ok := cp437Letters[cell.ch]; ok {
 				ch = p
@@ -1174,7 +1207,7 @@ func bbsANSI(sc *bbsScreen, clear bool) []byte {
 			} else {
 				ch = '?'
 			}
-			if s := "\x1b[0;" + ansiFG[fg] + ";" + ansiBG[bg] + "m"; s != sgr {
+			if s := "\x1b[0;" + fgCode + ";" + ansiBG[bg] + "m"; s != sgr {
 				b.WriteString(s)
 				sgr = s
 			}

@@ -8,6 +8,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"html"
 	"io"
@@ -24,11 +25,21 @@ const (
 
 var (
 	textavarpRowRe   = regexp.MustCompile(`(?s)<div><pre>(.*?)</pre></div>`)
-	textavarpTokenRe = regexp.MustCompile(`(?s)<span style='([^']*)'>|<[^>]*>|[^<]+`)
+	textavarpTokenRe = regexp.MustCompile(`(?s)<span style=['"]([^'"]*)['"]>|<[^>]*>|[^<]+`)
 
 	textavarpColours = map[string]byte{
 		"black": 0, "red": 1, "green": 2, "yellow": 3, "blue": 4, "magenta": 5, "cyan": 6, "white": 7,
 	}
+)
+
+// post-fix
+// the two rows of the "Tv íþróttafréttir" mosaics header of sport pages 302-320
+var (
+	textavarpSportHeaderTop = []byte{0x04, 0x1D, 0x12, 0x23, 0x7F, 0x63, 0x33, 0x73, 0x20, 0x28, 0x3D, 0x6A, 0x6C, 0x68,
+		0x24, 0x3E, 0x34, 0x3D, 0x6A, 0x24, 0x2C, 0x34, 0x77, 0x68, 0x24, 0x3E, 0x34, 0x3D, 0x6A, 0x24, 0x34, 0x3C, 0x20,
+		0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20}
+	textavarpSportHeaderBottom = []byte{0x04, 0x1D, 0x12, 0x20, 0x7F, 0x2A, 0x75, 0x3F, 0x20, 0x20, 0x75, 0x6A, 0x2E,
+		0x6A, 0x20, 0x75, 0x35, 0x75, 0x6A, 0x30, 0x77, 0x35, 0x35, 0x6A, 0x20, 0x77, 0x31, 0x75, 0x6A, 0x30, 0x35, 0x35, 0x07}
 )
 
 func textavarpGetTeletexPage(pageNr string) bool {
@@ -132,108 +143,141 @@ func textavarpFetch(page string, sub int) (rows [][]byte, found bool, reachable 
 			rows[i][3] = TCC_DOUBLE_HEIGHT
 		}
 	}
+	// the "Tv íþróttafréttir" header of the sport pages is two rows of mosaics; some pages (315) leave out the
+	// lower half: it is put back (columns 0-31, the date on the right stays)
+	if n, err := strconv.Atoi(page); err == nil && n >= 302 && n <= 320 && bytes.Equal(rows[0], textavarpSportHeaderTop) {
+		copy(rows[1], textavarpSportHeaderBottom)
+	}
 	return rows, found, true
 }
 
-// one cell of a row: its character, and the style of the span that starts at this cell (empty if none)
 type textavarpCell struct {
-	r     rune
-	style string
+	r      rune
+	fg, bg byte
 }
 
-// splits the HTML of a row into cells
 func textavarpCells(rowHTML string) []textavarpCell {
 	var cells []textavarpCell
-	style := ""
+	fg, bg := byte(7), byte(0)
 	for _, m := range textavarpTokenRe.FindAllStringSubmatchIndex(rowHTML, -1) {
 		token := rowHTML[m[0]:m[1]]
 		switch {
-		case m[2] >= 0: // <span style='...'>: belongs to the next cell
-			style = rowHTML[m[2]:m[3]]
+		case m[2] >= 0: // <span style='color:...;background-color:...'>
+			fg, bg = 7, 0
+			for _, part := range strings.Split(rowHTML[m[2]:m[3]], ";") {
+				key, value, _ := strings.Cut(strings.TrimSpace(part), ":")
+				code, ok := textavarpColours[strings.TrimSpace(value)]
+				if !ok {
+					continue
+				}
+				switch strings.TrimSpace(key) {
+				case "color":
+					fg = code
+				case "background-color":
+					bg = code
+				}
+			}
+		case token == "</span>":
+			fg, bg = 7, 0
 		case strings.HasPrefix(token, "<"): // other tags (<a>, </a>, ...) don't take a cell
 		default:
 			for _, r := range html.UnescapeString(token) {
-				cells = append(cells, textavarpCell{r: r, style: style})
-				style = ""
+				cells = append(cells, textavarpCell{r: r, fg: fg, bg: bg})
 			}
 		}
 	}
 	return cells
 }
 
+// A mosaic block is a private use character: U+EE00 + (teletext code - 0x20) for the contiguous blocks, and the same plus 0x20 for
+// the separated ones (U+EE20-EE3F and U+EE60-EE7F). Example: the dashed line of 101 and 200 is U+EE2C, the separated middle row
+// (code 0x2C); contiguous it is U+EE0C.
 func textavarpIsMosaic(r rune) bool {
-	return r >= 0xEE00 && r <= 0xEE5F
+	return r >= 0xEE00 && r <= 0xEE7F
+}
+
+// the teletext code of a mosaic block, and whether it is separated
+func textavarpMosaic(r rune) (byte, bool) {
+	x := byte(r - 0xEE00)
+	return 0x20 + x&^0x20, x&0x20 != 0
 }
 
 // converts the cells of a row to 40 teletext bytes
-//
-// The HTML doesn't say whether a colour code is alphanumeric or mosaic: that follows from the first character after it. It also
-// leaves out a colour code that doesn't change the colour, for example the yellow text code after a yellow mosaic block (160:
-// "<span style='color:yellow'> \uee5f Há- og lágmörk"): the code cell is just a space. So when text follows mosaics (or mosaics
-// follow text) without a colour code in between, the space right before it gets the code of the current colour.
 func textavarpRow(cells []textavarpCell) []byte {
 	row := []byte(strings.Repeat(" ", 40))
 	if len(cells) > 40 {
 		cells = cells[:40]
 	}
+	fg, bg, mosaic, separated := byte(7), byte(0), false, false
+	var free []int // spaces since the last character or code, for codes
 
-	// is the first character after the colour code in cell i (before the next colour code) a mosaic?
-	mosaicRun := func(i int) bool {
-		for j := i + 1; j < len(cells); j++ {
-			if strings.HasPrefix(cells[j].style, "color:") {
+	// a colour code (alpha or mosaic) in the first free space; false if there is none
+	setColour := func(colour byte, gfx bool) bool {
+		if len(free) == 0 {
+			return false
+		}
+		code := colour
+		if gfx {
+			code += TCC_MOSAIC_BLACK
+		}
+		row[free[0]] = code
+		free = free[1:]
+		fg, mosaic = colour, gfx
+		return true
+	}
+	// the background of cell i: a code in cell i itself (only if it is a space)
+	setBackground := func(i int, colour byte) bool {
+		if colour == 0 {
+			row[i] = TCC_BLACK_BACKGROUND
+		} else {
+			if fg != colour && !setColour(colour, mosaic) {
 				return false
 			}
-			if cells[j].style != "" || cells[j].r == ' ' {
-				continue
-			}
-			return textavarpIsMosaic(cells[j].r)
+			row[i] = TCC_NEW_BACKGROUND
 		}
-		return false
+		bg = colour
+		free = nil
+		return true
 	}
 
-	fg := byte(TCC_ALPHA_WHITE)
-	mosaic := false // alphanumeric or mosaic mode
-	lastSpace := -1 // the last space since the last character, for a code the HTML left out
 	for i, c := range cells {
-		switch {
-		case strings.HasPrefix(c.style, "color:"):
-			code, ok := textavarpColours[strings.TrimPrefix(c.style, "color:")]
-			if !ok {
-				code = TCC_ALPHA_WHITE // unknown colour: white
+		if c.r == ' ' {
+			if c.bg != bg && setBackground(i, c.bg) {
+				continue
 			}
-			fg, mosaic = code, mosaicRun(i)
-			if mosaic {
-				code += TCC_MOSAIC_BLACK
-			}
-			row[i] = code
-			lastSpace = -1
-		case c.style == "background-color:black":
-			row[i] = TCC_BLACK_BACKGROUND
-			lastSpace = -1
-		case strings.HasPrefix(c.style, "background-color:"):
-			row[i] = TCC_NEW_BACKGROUND
-			lastSpace = -1
-		case c.r == ' ':
-			lastSpace = i
-		case textavarpIsMosaic(c.r):
-			if !mosaic && lastSpace >= 0 {
-				row[lastSpace] = TCC_MOSAIC_BLACK + fg
-				mosaic = true
-			}
-			row[i] = byte(0x20 + (c.r - 0xEE00))
-			lastSpace = -1
-		default: // text
-			if mosaic && lastSpace >= 0 {
-				row[lastSpace] = fg
-				mosaic = false
-			}
-			if c.r >= 0x20 && c.r <= 0xFF && c.r != 0x7F {
-				row[i] = byte(c.r)
-			} else {
-				row[i] = '?'
-			}
-			lastSpace = -1
+			free = append(free, i)
+			continue
 		}
+		// a character: first its background (in the last free space), then its colour
+		if c.bg != bg && len(free) > 0 {
+			last := free[len(free)-1]
+			free = free[:len(free)-1]
+			if !setBackground(last, c.bg) {
+				free = append(free, last)
+			}
+		}
+		isMosaic := textavarpIsMosaic(c.r)
+		if c.fg != fg || isMosaic != mosaic {
+			setColour(c.fg, isMosaic)
+		}
+		code, sep := textavarpMosaic(c.r)
+		if isMosaic && sep != separated && len(free) > 0 { // separated or contiguous blocks: a code of its own
+			row[free[0]] = TCC_CONTINUOUS_MOSAICS
+			if sep {
+				row[free[0]] = TCC_SEPERATED_MOSAICS
+			}
+			free = free[1:]
+			separated = sep
+		}
+		switch {
+		case isMosaic:
+			row[i] = code
+		case c.r >= 0x20 && c.r <= 0xFF && c.r != 0x7F:
+			row[i] = byte(c.r)
+		default:
+			row[i] = '?'
+		}
+		free = nil
 	}
 	return row
 }

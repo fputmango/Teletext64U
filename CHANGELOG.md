@@ -1,5 +1,11 @@
 # **Teletext64U** changelog
 
+## [3.1.1] - 2026-12-20
+
+### Fixed
+- Textavarp (Iceland) - While giving a demo at HCC Club meeting Maarsen I saw that the colours where gone and the lay-out was shifted a bit. I fixed the span style color parser and added a post-fix for pages 302-320: the mosaics "Tv íþróttafréttir" header of the sport pages showed only 1 row instead of 2. Now it shows both rows and respects the date on row 2.
+
+
 ## [3.1.0] - 2026-12-17
 
 ### New: PetsciiProxy Teletext BBS

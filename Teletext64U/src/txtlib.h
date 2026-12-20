@@ -19,7 +19,7 @@ void get_teletext_page_str(const char *pageStr, int subPageNumber);
 
 #define JIFFIES_PER_SECOND 60
 
-#define TELETEXT64_VERSION "3.1.0"
+#define TELETEXT64_VERSION "3.1.1"
 
 #define MAX(a, b) ((a) > (b) ? (a) : b)
 
