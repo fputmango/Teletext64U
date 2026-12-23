@@ -73,7 +73,8 @@ var bbsGroups = []bbsGroup{
 	{"Eastern Europe", []bbsStation{{DirMTVATXT, "MTVA Teletext"}, {DirTLGZ_TVP1, "Telegazeta TVP 1"},
 		{DirTLGZ_TVP2, "Telegazeta TVP 2"}, {DirTLGZ_TVP3, "Telegazeta TVP 3"}, {DirTLGZ_Kultura, "Telegazeta Kult."},
 		{DirTLGZ_Historia, "Telegazeta Hist."}, {DirTLGZ_Sport, "Telegazeta Sport"}, {DirTLGZ_Polonia, "Telegazeta Polon."},
-		{DirTLGZ_Polsat, "Gazeta Polsat"}, {DirRTVSLO, "RTV SLO"}, {DirHRT, "HRT Teletekst"}}},
+		{DirTLGZ_Polsat, "Gazeta Polsat"}, {DirRTVSLO, "RTV SLO"}, {DirHRT, "HRT Teletekst"},
+		{DirCT, "Teletext CT"}}},
 	{"Italian", []bbsStation{{DirRSILA1, "RSI LA 1"}, {DirRSILA2, "RSI LA 2"}, {DirRAI, "RAI Televideo"},
 		{DirRAI_ABRUZZO, "RAI Abruzzo"}, {DirRAI_ALTO_ADIGE, "RAI Alto Adige"}, {DirRAI_BASILICATA, "RAI Basilicata"},
 		{DirRAI_CALABRIA, "RAI Calabria"}, {DirRAI_CAMPANIA, "RAI Campania"}, {DirRAI_EMILIA_ROMAGNA, "RAI Emilia Rom."},
@@ -82,6 +83,7 @@ var bbsGroups = []bbsGroup{
 		{DirRAI_PIEMONTE, "RAI Piemonte"}, {DirRAI_PUGLIA, "RAI Puglia"}, {DirRAI_SARDEGNA, "RAI Sardegna"},
 		{DirRAI_SICILIA, "RAI Sicilia"}, {DirRAI_TOSCANA, "RAI Toscana"}, {DirRAI_TRENTINO, "RAI Trentino"},
 		{DirRAI_UMBRIA, "RAI Umbria"}, {DirRAI_VALLE_D_AOSTA, "RAI Valle d'Aosta"}, {DirRAI_VENETO, "RAI Veneto"}}},
+	{"Manual", []bbsStation{{DirTELETEXT64, "Teletext 64 Ultimate User's manual"}}},
 }
 
 // the stations of a group this build has

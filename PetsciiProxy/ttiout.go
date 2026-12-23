@@ -102,6 +102,7 @@ var ttiStationLanguage = map[string]ttiLanguage{
 	DirRTP:              {ttiLangPortugueseSpanish, 0},
 	DirRTVSLO:           {ttiLangSerbianCroatianSlovenian, 3},
 	DirHRT:              {ttiLangSerbianCroatianSlovenian, 3},
+	DirCT:               {ttiLangSerbianCroatianSlovenian, 3}, // Czech: č š ž from this subset (ceskatelevize.go)
 }
 
 func init() {

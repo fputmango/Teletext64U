@@ -1,5 +1,17 @@
 # **Teletext64U** changelog
 
+## [3.2.0] - 2026-12-23
+
+### Added
+- New station: Teletext ČT (Czechia)
+
+### Changed
+- TTI.md is up to date and includes all the RAI stations now.
+- ARD Text: header row looks like the actual header row on German TV now.
+- BBS: added a 'Manual' section for accessing the Teletext 64 Ultimate User's Manual.
+- All the .prg files are now compressed with ScanPack for faster load times. Kudos to Scan!
+
+
 ## [3.1.1] - 2026-12-20
 
 ### Fixed

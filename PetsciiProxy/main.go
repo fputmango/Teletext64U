@@ -61,6 +61,7 @@ Supported teletext services:
 - RTP Teletexto (Portugal, Portugese)
 - RTV SLO Teletekst (Slovenia, Slovenian)
 - HRT Teletekst (Croatia, Croatian)
+- Teletext ČT (Czechia, Czech)
 
 Work in progress:
 - RAI Televideo Nazionale and regional services (Italy, Italian)
@@ -126,7 +127,7 @@ var embeddedFontsFS embed.FS
 var embeddedDriversFS embed.FS
 
 // Version
-const pp_version = "3.1.1"
+const pp_version = "3.2.0"
 
 // Supported teletext services
 const (
@@ -186,6 +187,7 @@ const (
 	DirTEXTAVARP        = "TEXTAVARP" // Iceland
 	DirRTVSLO           = "RTVSLO"    // Slovenia
 	DirHRT              = "HRT"       // Croatia
+	DirCT               = "CT-TEXT"   // Czechia/Teletext CT
 
 	// RAI Televideo (Italy): National and regional services
 	DirRAI                       = "RAI"
@@ -270,6 +272,7 @@ var handlers = map[string]http.HandlerFunc{
 	DirTEXTAVARP:        makeHandler(DirTEXTAVARP, textavarpGetTeletexPage),
 	DirRTVSLO:           makeHandler(DirRTVSLO, rtvsloGetTeletexPage),
 	DirHRT:              makeHandler(DirHRT, hrtGetTeletexPage),
+	DirCT:               makeHandler(DirCT, ctGetTeletexPage),
 }
 
 // --- RAI Televideo: two versions (both WIP, not yet available) ---

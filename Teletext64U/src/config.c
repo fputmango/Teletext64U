@@ -378,8 +378,7 @@ void display_config_items(void) {
 	textcolor(SCREEN_COLOR_YELLOW);
 	gotoxy(X_POS_CONFIG_ITEMS, MENU_YPOS+3); cprintf("%d", config.refreshtime);
 	gotoxy(X_POS_CONFIG_ITEMS, MENU_YPOS+4); cprintf("%d", config.cycletime);
-	// last 13 characters only: this skips the folder label of a long name (see stations[] in txtlib.c)
-	gotoxy(X_POS_CONFIG_ITEMS, MENU_YPOS+5); cprintf("%s", name + strlen(name) - MENU_ITEM_WIDTH);
+	gotoxy(X_POS_CONFIG_ITEMS, MENU_YPOS+5); cprintf("%s", name);
 	gotoxy(X_POS_CONFIG_ITEMS, MENU_YPOS+6); cprintf("%d", config.startpage);
 	if (config.translang >= TRANSLANG_COUNT) config.translang = 0;
 	gotoxy(X_POS_CONFIG_ITEMS, MENU_YPOS+7); cprintf("%-13s", translang_name(config.translang));

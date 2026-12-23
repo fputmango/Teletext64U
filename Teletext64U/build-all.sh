@@ -48,6 +48,13 @@ cp teletext.vpl ../target
 
 cd ../target
 
+# compressing the prg with ScanPack; this is optional so if can comment this out
+../../ScanPack/ScanPack-macos-arm64 -t teletext64u.prg teletext64u.prg
+../../ScanPack/ScanPack-macos-arm64 -t teletext64-wic64-disk.prg teletext64-wic64-disk.prg
+../../ScanPack/ScanPack-macos-arm64 -t teletext64-mlf.prg teletext64-mlf.prg
+../../ScanPack/ScanPack-macos-arm64 -t teletext64-uci.prg teletext64-uci-sp.prg
+../../ScanPack/ScanPack-macos-arm64 -t teletext64-wic64.prg teletext64-wic64.prg
+
 DISK_IMAGE=Teletext64U.d64
 
 c1541 -format "teletext64u,sh" d64 $DISK_IMAGE \
@@ -64,5 +71,6 @@ c1541 -format "teletext64w,sh" d64 $DISK_IMAGE \
 
 rm -f teletext64u.prg
 rm -f teletext64-wic64-disk.prg
+
 
 cd ..

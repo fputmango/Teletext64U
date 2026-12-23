@@ -67,4 +67,7 @@ c1541 -format "teletext64w,sh" d64 $DISK_IMAGE \
 rm -f teletext64u.prg
 rm -f teletext64-wic64-disk.prg
 
+# compressing the prg with ScanPack; this is optional! Comment out if you don't want this
+../../ScanPack/ScanPack-macos-arm64 -t teletext64-mlf.prg teletext64-mlf.prg
+
 cd ..

@@ -110,9 +110,33 @@ Here is a list of services names:
 | TLGZ-POLSAT | Gazeta TV Polsat |
 | RTVSLO | RTV SLO Teletekst |
 | HRT | HRT Teletekst|
+| CT-TEXT | Teletext ČT|
 | **>>Italian** | |
 | RSILA1 | RSI LA 1 |
 | RSILA2 | RSI LA 2 |
+| RAI | RAI Televideo |
+| RAI-ABRUZZO | RAI Abruzzo |
+| RAI-ALTO-ADIGE | RAI Alto Adige |
+| RAI-BASILICATA | RAI Basilicata |
+| RAI-CALABRIA | RAI Calabria |
+| RAI-CAMPANIA | RAI Campania |
+| RAI-EMILIA-ROMAGNA | RAI Emilia Romagna |
+| RAI-FRIULI-VG | RAI Friuli Venezia Giulia |
+| RAI-LAZIO | RAI Lazio |
+| RAI-LIGURIA | RAI Liguria |
+| RAI-LOMBARDIA | RAI Lombardia |
+| RAI-MARCHE | RAI Marche |
+| RAI-MOLISE | RAI Molise |
+| RAI-PIEMONTE | RAI Piemonte |
+| RAI-PUGLIA | RAI Puglia |
+| RAI-SARDEGNA | RAI Sardegna |
+| RAI-SICILIA | RAI Sicilia |
+| RAI-SARDEGNA | RAI Sardegna |
+| RAI-TOSCANA | RAI Toscana|
+| RAI-TRENTINO | RAI Trentino|
+| RAI-UMBRIA | RAI Umbria |
+| RAI-VALLE-D-AOSTA | RAI Valle d'Aosta |
+| RAI-VENETO | RAI Veneto |
 | **>>User's Guide** | |
 | TELETEXT64 | Teletext 64 |
 
@@ -124,8 +148,29 @@ same list:
 'DR-TEKST-TV', 'SVT-TEXT', 'TEKSTI-TV', 'HBN-TEKSTI-TV', 'TEXTAVARP', 
 'RTS1', 'RTS2', 
 'ANTENA3', 'LASEXTA', 'RTP', 
-'MTVA-TXT', 'TLGZ-TG1', 'TLGZ-TG2', 'TLGZ-OTV', 'TLGZ-KUL', 'TLGZ-HIS', 'TLGZ-SPO', 'TLGZ-SAT', 'TLGZ-POLSAT', 'RTVSLO', 'HRT',
-'RSILA1', 'RSILA2',
+'MTVA-TXT', 'TLGZ-TG1', 'TLGZ-TG2', 'TLGZ-OTV', 'TLGZ-KUL', 'TLGZ-HIS', 'TLGZ-SPO', 'TLGZ-SAT', 'TLGZ-POLSAT', 'RTVSLO', 'HRT', 'CT-TEXT',
+'RSILA1', 'RSILA2', 
+'RAI', 
+'RAI-ALTO-ADIGE',
+'RAI-BASILICATA',
+'RAI-CALABRIA',
+'RAI-CAMPANIA'
+'RAI-EMILIA-ROMAGNA',
+'RAI-FRIULI-VG',
+'RAI-LAZIO',
+'RAI-LIGURIA',
+'RAI-LOMBARDIA',
+'RAI-MARCHE',
+'RAI-MOLISE',
+'RAI-PIEMONTE',
+'RAI-PUGLIA',
+'RAI-SARDEGNA',
+'RAI-SICILIA',
+'RAI-TOSCANA',
+'RAI-TRENTINO',
+'RAI-UMBRIA',
+'RAI-VALLE-D-AOSTA',
+'RAI-VENETO',
 'TELETEXT64'
 
 ## How does it look?
@@ -176,4 +221,4 @@ To prevent misuse or Teletext broadcasters ban the server, a rate limit is appli
 
 ## Services that are already TTI
 For services whose source is already TTI*, /T returns a normalised Level 1 version with it's own header, PS bits, ESC coding.
-*)currently CEEFAX, TEEFAX, ChunkyText, Webfax 1 & 2, Spark, HBN Teksti-TV, BMN1 Bollentekst, CRYPTEXT
+*)currently CEEFAX, TEEFAX, ChunkyText, Webfax 1 & 2, Spark, HBN Teksti-TV, BMN1 Bollentekst, CRYPTEXT, NEMETEXT

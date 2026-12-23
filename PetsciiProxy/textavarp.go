@@ -143,8 +143,7 @@ func textavarpFetch(page string, sub int) (rows [][]byte, found bool, reachable 
 			rows[i][3] = TCC_DOUBLE_HEIGHT
 		}
 	}
-	// the "Tv íþróttafréttir" header of the sport pages is two rows of mosaics; some pages (315) leave out the
-	// lower half: it is put back (columns 0-31, the date on the right stays)
+	// post-fix the mosaics "Tv íþróttafréttir" header of the sport pages; the 2nd row is missing on the internet feed and it gets restored here
 	if n, err := strconv.Atoi(page); err == nil && n >= 302 && n <= 320 && bytes.Equal(rows[0], textavarpSportHeaderTop) {
 		copy(rows[1], textavarpSportHeaderBottom)
 	}

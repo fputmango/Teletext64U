@@ -168,16 +168,14 @@ func ardtextGetTeletexPage(pageNr string) bool {
 	var output []byte
 	output = fmt.Appendf(output, "%v%v%vftl=100\nftl=200\nftl=171\nftl=710\n<pre>", ps, ns, ct)
 
+	// create the ARD Text header, just like it is on TV
 	row0 := make([]byte, 40)
 	for i := range row0 {
 		row0[i] = 0x20
 	}
 	dt := getArdDate()
-	start := 6
-	stationPage := "\x02ARD-TEXT " + parts[0]
-	copy(row0[start:], []byte(stationPage))
-	row0[start+13] = byte(TCC_ALPHA_YELLOW)
-	copy(row0[start+14:], stringToLatin1Bytes(dt))
+	stationPage := "\x07" + parts[0] + "\x06ARD Text\x07" + dt
+	copy(row0[7:], []byte(stationPage))
 	output = append(output, row0...)
 
 	rows := parseARDRows(resp.Body, parts[0] != "100")
@@ -470,7 +468,9 @@ func ExtractColor(tag string) (byte, bool) {
 
 func getArdDate() string {
 	now := time.Now()
-	months := map[string]string{"Jan": "Jan", "Feb": "Feb", "Mar": "Mär", "Apr": "Apr", "May": "Mai", "Jun": "Jun", "Jul": "Jul", "Aug": "Aug", "Sep": "Sep", "Oct": "Okt", "Nov": "Nov", "Dec": "Dez"}
-	days := map[string]string{"Sun": "Son", "Mon": "Mon", "Tue": "Die", "Wed": "Mit", "Thu": "Don", "Fri": "Fre", "Sat": "Sam"}
-	return fmt.Sprintf("%s %02d %s  %s", days[now.Format("Mon")], now.Day(), months[now.Format("Jan")], now.Format("15:04:05"))
+	//	months := map[string]string{"Jan": "Jan", "Feb": "Feb", "Mar": "Mär", "Apr": "Apr", "May": "Mai", "Jun": "Jun", "Jul": "Jul", "Aug": "Aug", "Sep": "Sep", "Oct": "Okt", "Nov": "Nov", "Dec": "Dez"}
+	//	days := map[string]string{"Sun": "Son", "Mon": "Mon", "Tue": "Die", "Wed": "Mit", "Thu": "Don", "Fri": "Fre", "Sat": "Sam"}
+	days := map[string]string{"Sun": "So.", "Mon": "Mo.", "Tue": "Di.", "Wed": "Mi.", "Thu": "Do.", "Fri": "Fr.", "Sat": "Sa."}
+	//	return fmt.Sprintf("%s %02d %s  %s", days[now.Format("Mon")], now.Day(), months[now.Format("Jan")], now.Format("15:04:05"))
+	return fmt.Sprintf("%s%02d.%02d.  %s", days[now.Format("Mon")], now.Day(), now.Month(), now.Format("15:04:05"))
 }

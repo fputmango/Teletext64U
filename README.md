@@ -2,11 +2,13 @@
 
 Teletext program showing live pages from the internet for the Commodore 64 Ultimate and other Ultimate products that have networking capabilities like the Ultimate 64 and the Ultimate II+. The WiC64 and Meatloaf devices are also supported. 
 
-The program also runs on a stock C64/C128 in C64 mode with a WiC64, a Meatloaf or an Ultimate II+ cartridge.
+The program also runs on a stock C64/C128 in C64 mode with a WiC64, a Meatloaf or an Ultimate II+ cartridge. The teletext program is also hosted on the WiC64 Portal and runs in VICE emulator! 
 
-Teletext 64 Ultimate has its own dedicated server at petsciiproxy.nl, so you don't need to run a local server. The program is availalble on the WiC64 Portal and also runs in VICE emulator! 
+### PetsciiProxy
+Teletext 64 Ultimate has its own dedicated server at petsciiproxy.nl, so you don't need to run a local server (but still can). PetsciiProxy has become a central Teletext hub and is able to serve TTI-format teletext pages. And it is a BBS that supports both PETSCII and ANSI terminal clients. 
 
-The latest big feature is the Universal Translator. When enabled, Teletext pages will be translated to your own preferred language. This means that you can read any of the supported services!
+### Universal Translator
+The latest big feature is the Universal Translator. When enabled, Teletext pages will be translated to your own preferred language. This means that you can read any of the supported services! 
 
 ### Currently supporting:
 
@@ -49,6 +51,7 @@ The latest big feature is the Universal Translator. When enabled, Teletext pages
 |HRT Teletekst |Croatia |
 |Nemetext |UK |
 |RAI Televideo + all regional RAI services |Italy |
+|Teletext ČT | Czechia |
 
 **Screenshots of every service can be found here: [overview](SERVICES.md)**
  
@@ -79,6 +82,7 @@ Although the C64U has excellent networking capabilities, it unfortunately is res
 - Print a Teletext page - Only Commodore MPS printers are supported.
 - National subset characters (ETS 300 706, table 36) and additional G2 national characters per language (from release 2.10 and above).
 - Universal Translator - translates a Teletext page into another language. This is huge, because everone can read pages from any of the offered national services.
+- PetsciiProxy Teletext BBS
 
 ## Tools used for this project
 - Xcode, CC65 (C/asm Teletext64U), Visual Studio Code (Go language PetsciiProxy server), CharPad (character sets), spritemate.com (for drawing the mouse pointer) 

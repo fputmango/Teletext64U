@@ -25,7 +25,7 @@ The station select menu has two levels. If a service has more variants, they are
 - [Switzerland](#switzerland)
 - [United Kingdom](#united-kingdom)
 - [Nordic countries](#nordic-countries)
-- [Hungary, Slovania, Croatia](#hungary-slovenia-croatia)
+- [Hungary, Slovania, Croatia, Czechia](#hungary-slovenia-croatia-czechia)
 - [Poland](#poland)
 - [Spain](#spain)
 - [Portugal](#portugal)
@@ -149,7 +149,7 @@ The station select menu has two levels. If a service has more variants, they are
 </tr>
 </table>
 
-## Hungary, Slovenia, Croatia
+## Hungary, Slovenia, Croatia, Czechia
 
 <table>
 <tr>
@@ -158,7 +158,7 @@ The station select menu has two levels. If a service has more variants, they are
 </tr>
 <tr>
 <td align="center" width="50%"><a href="images/services/HRTP100.png"><img src="images/services/HRTP100.png" width="384" alt="RTP Teletexto teletext page 100"></a><br><b>HRT Teletekst</b><br><sub>Croatia</sub></td>
-<td width="50%"></td>
+<td align="center" width="50%"><a href="images/services/CT-TEXTP100.png"><img src="images/services/CT-TEXTP100.png" width="384" alt="RTP Teletexto teletext page 100"></a><br><b>Teletext ČT</b><br><sub>Czechia</sub></td>
 </tr>
 </table>
 

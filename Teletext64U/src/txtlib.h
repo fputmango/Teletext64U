@@ -19,7 +19,7 @@ void get_teletext_page_str(const char *pageStr, int subPageNumber);
 
 #define JIFFIES_PER_SECOND 60
 
-#define TELETEXT64_VERSION "3.1.1"
+#define TELETEXT64_VERSION "3.2.0"
 
 #define MAX(a, b) ((a) > (b) ? (a) : b)
 
@@ -216,12 +216,11 @@ enum {
 	STATION_POLSAT,
 	STATION_RTVSLO,
 	STATION_HRT,
+	STATION_CTTEXT,
 	// Group: Italian (RAI last, so it can be left out of the menu)
 	STATION_RSILA1,
 	STATION_RSILA2,
-	// RAI Televideo gets its own menu item in main menu
 	STATION_RAI,
-	// folder A-L
 	STATION_RAI_ALTO_ADIGE,
 	STATION_RAI_ABRUZZO,
 	STATION_RAI_BASILICATA,
@@ -232,7 +231,6 @@ enum {
 	STATION_RAI_LAZIO,
 	STATION_RAI_LIGURIA,
 	STATION_RAI_LOMBARDIA,
-	// folder M-V
 	STATION_RAI_MARCHE,
 	STATION_RAI_MOLISE,
 	STATION_RAI_PIEMONTE,
@@ -261,18 +259,12 @@ extern bool translate_on;
 #define MAX_STATION_INDEX	(STATION_COUNT-2)	// -2 because STATION_TELETEXT64 is hidden in the station select menu
 
 // station menu window coords, used by bitmap mode (teletext_common.c) and character mode (station_picker.c) pickers
-#define MENU_X			6
-#define MENU_Y			2
 #define MENU_WIDTH	28	// 2 station names (each 13 wide) + 1 gap column + 1 border
 
 #include "station_menu.h"
 
 #define MENU_ITEM_WIDTH			13
-#define MENU_ITEM_SIZE			(MENU_ITEM_WIDTH + 1)	// +terminator
 #define MENU_COLUMN_GAP			1
-#define MENU_COL2_X					(MENU_X + 1 + MENU_ITEM_WIDTH + MENU_COLUMN_GAP)
-#define MENU_SUBMENU_INDENT	7
-#define SUBMENU_X						(MENU_X + MENU_SUBMENU_INDENT)
 #define SUBMENU_WIDTH				(MENU_ITEM_WIDTH + 1)	// the +1 for the right border
 #define NO_ITEM							0xFF
 #define NO_FOLDER						NO_ITEM
@@ -280,7 +272,6 @@ extern bool translate_on;
 
 extern unsigned char open_folder;
 
-#if MENU_BY_LANGUAGE
 // open_folder: NO_FOLDER while the language window is open, otherwise the group whose station window is open
 // The open window: number of items, items in its 1st column, position and width
 extern unsigned char menu_win_items, menu_col1, menu_win_x, menu_win_y, menu_win_w;
@@ -290,7 +281,6 @@ extern unsigned char menu_prev_x, menu_prev_y, menu_prev_w, menu_prev_h;
 #define MENU_BUF_SIZE				(MENU_LANG_ITEM_WIDTH + 1)	// buffer for menu_item_name()
 #define menu_item_count()		(menu_win_items)
 #define menu_item_width()		(open_folder == NO_FOLDER ? MENU_LANG_ITEM_WIDTH : MENU_ITEM_WIDTH)
-#define menu_is_header(i)		0
 #define MENU_ITEM_COL(i)		(menu_win_x + 1 + ((i) < menu_col1 ? 0 : MENU_ITEM_WIDTH + MENU_COLUMN_GAP))
 #define MENU_ITEM_ROW(i)		(menu_win_y + 1 + ((i) < menu_col1 ? (i) : (i) - menu_col1))
 #define MENU_WIN_HEIGHT			(menu_col1 + 1)
@@ -303,22 +293,6 @@ enum {
 	MENU_AREA_Y = (MENU_LANG_Y < MENU_STN_Y ? MENU_LANG_Y : MENU_STN_Y) - 1,
 	MENU_AREA_RIGHT = MENU_MAX3(MENU_LANG_X + MENU_LANG_WIDTH, MENU_STN_X + MENU_WIDTH, MENU_STN1_X + SUBMENU_WIDTH)
 };
-#else
-extern const unsigned char menu_first[MENU_ENTRY_COUNT];
-extern const unsigned char menu_count[MENU_ENTRY_COUNT];
-extern unsigned char submenu_row;
-
-#define MENU_BUF_SIZE				MENU_ITEM_SIZE	// buffer for menu_item_name()
-// Number of items in the window that is shown
-#define menu_item_count() (open_folder == NO_FOLDER ? MENU_ENTRY_COUNT : menu_count[open_folder])
-#define menu_item_width()		MENU_ITEM_WIDTH
-#define menu_is_header(i)		(open_folder == NO_FOLDER && menu_count[i] == 0)
-
-#define MENU_ITEM_COL(i) (open_folder != NO_FOLDER ? SUBMENU_X + 1 : \
-	((i) < MENU_COL1_COUNT ? MENU_X + 1 : MENU_COL2_X))
-#define MENU_ITEM_ROW(i) (open_folder != NO_FOLDER ? submenu_row + 1 + (i) : \
-	MENU_Y + 1 + ((i) < MENU_COL1_COUNT ? (i) : (i) - MENU_COL1_COUNT))
-#endif
 
 // buf: MENU_BUF_SIZE bytes
 const char *menu_item_name(unsigned char i, char *buf);

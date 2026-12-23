@@ -845,10 +845,9 @@ void draw_popup_window(unsigned char x, unsigned char y, unsigned char w, unsign
 
 static void item_draw(unsigned char i, unsigned char selected) {
 	char buf[MENU_BUF_SIZE];
-	unsigned char fg = menu_is_header(i) ? SCREEN_COLOR_BLUE : SCREEN_COLOR_BLACK;
 	unsigned char bg = (i == selected) ? SCREEN_COLOR_LIGHT_GREEN : SCREEN_COLOR_GRAY_3;
 
-	txt_draw_string(menu_item_name(i, buf), MENU_ITEM_COL(i), MENU_ITEM_ROW(i), fg, bg);
+	txt_draw_string(menu_item_name(i, buf), MENU_ITEM_COL(i), MENU_ITEM_ROW(i), SCREEN_COLOR_BLACK, bg);
 }
 
 #if defined(MOUSESUPPORT)
@@ -863,19 +862,11 @@ static unsigned char menu_run(unsigned char selected) {
 	unsigned char item_count = menu_item_count(), i, previous;
 	char key;
 
-#if MENU_BY_LANGUAGE
 	if (menu_prev_w) {	// clear the station window that was closed, including its shadow
 		clear_popup_canvas(menu_prev_x-1, menu_prev_y-1, menu_prev_w+3, menu_prev_h+3, SCREEN_COLOR_BLACK, SCREEN_COLOR_BLACK);
 		menu_prev_w = 0;
 	}
 	draw_popup_window(menu_win_x, menu_win_y, menu_win_w, MENU_WIN_HEIGHT, SCREEN_COLOR_GRAY_1, SCREEN_COLOR_GRAY_3);
-#else
-	if (open_folder == NO_FOLDER) {
-		draw_popup_window(MENU_X, MENU_Y, MENU_WIDTH, MENU_HEIGHT, SCREEN_COLOR_GRAY_1, SCREEN_COLOR_GRAY_3);
-	} else {
-		draw_popup_window(SUBMENU_X, submenu_row, SUBMENU_WIDTH, item_count+1, SCREEN_COLOR_GRAY_1, SCREEN_COLOR_GRAY_3);
-	}
-#endif
 	for (i=0; i<item_count; ++i) item_draw(i, selected);
 
 	while (1) {
@@ -888,7 +879,6 @@ static unsigned char menu_run(unsigned char selected) {
 			
 			if (mouse_raw_poll(&mouse_row, &mouse_col, &click_edges)) {
 				// The item under the pointer (NO_ITEM = none). Right column continues the numbering of the left one.
-#if MENU_BY_LANGUAGE
 				hover_item = mouse_row - (menu_win_y+1);
 				hover_col = mouse_col - (menu_win_x+1);
 				if (hover_item >= menu_col1) {
@@ -897,24 +887,6 @@ static unsigned char menu_run(unsigned char selected) {
 					hover_col -= MENU_ITEM_WIDTH + MENU_COLUMN_GAP;
 					hover_item += menu_col1;
 				}
-#else
-				if (open_folder == NO_FOLDER) {
-					hover_item = mouse_row - (MENU_Y+1);
-					hover_col = mouse_col - (MENU_X+1);
-					if (hover_item >= MENU_ROWS) {
-						hover_item = NO_ITEM;
-					} else if (hover_col >= MENU_ITEM_WIDTH + MENU_COLUMN_GAP) {	// right column (the gap column in between is no item)
-						hover_col -= MENU_ITEM_WIDTH + MENU_COLUMN_GAP;
-						hover_item += MENU_COL1_COUNT;
-					} else if (hover_item >= MENU_COL1_COUNT) {
-						hover_item = NO_ITEM;
-					}
-					if (hover_item < item_count && menu_count[hover_item] == 0) hover_item = NO_ITEM;
-				} else {
-					hover_item = mouse_row - (submenu_row+1);
-					hover_col = mouse_col - (SUBMENU_X+1);
-				}
-#endif
 				if (hover_col >= menu_item_width() || hover_item >= item_count) hover_item = NO_ITEM;
 				if (hover_item != NO_ITEM) {
 					// Hover moves the selection; only when pointer moved, so the keys still work
