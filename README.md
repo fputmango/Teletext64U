@@ -53,7 +53,8 @@ The latest big feature is the Universal Translator. When enabled, Teletext pages
 |RAI Televideo + all regional RAI services |Italy |
 |Teletext ČT | Czechia |
 
-**Screenshots of every service can be found here: [overview](SERVICES.md)**
+- [Service overview](SERVICES.md): screenshots of every service
+- [User photos](PHOTOS.md): Teletext 64 Ultimate running on users' Commodore systems
  
 My mission: add as many Teletext services as possible. So let me know if you have any wishes.
 
