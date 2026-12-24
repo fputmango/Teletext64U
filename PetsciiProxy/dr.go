@@ -882,7 +882,7 @@ func parseDRRows(body io.ReadCloser, pageNr string, subPageNr string) ([][]byte,
 	}
 
 	redBlueStationBlock := func(DR2fromPage int) {
-		bgColor = TCC_MOSAIC_RED
+		bgColor := byte(TCC_MOSAIC_RED)
 		num := '1'
 
 		if pageNum >= DR2fromPage {

@@ -127,7 +127,7 @@ var embeddedFontsFS embed.FS
 var embeddedDriversFS embed.FS
 
 // Version
-const pp_version = "3.2.0"
+const pp_version = "3.2.1"
 
 // Supported teletext services
 const (

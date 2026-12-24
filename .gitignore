@@ -2,12 +2,13 @@
 *
 
 !.gitignore
-!README.md
 !CHANGELOG.md
-!MANUAL.md
 !LICENSE
-!THIRD-PARTY-NOTICES
+!MANUAL.md
+!README.md
+!PHOTOS.md
 !SERVICES.md
+!THIRD-PARTY-NOTICES
 !TTI.md
 
 # Allowed to publish
@@ -18,6 +19,9 @@
 !/images/*
 !/images/services/
 !/images/services/*.png
+!/images/users/
+!/images/users/*
+/images/users/photos.txt
 
 !/PetsciiProxy/
 /PetsciiProxy/*

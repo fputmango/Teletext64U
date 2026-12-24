@@ -102,7 +102,7 @@ var ttiStationLanguage = map[string]ttiLanguage{
 	DirRTP:              {ttiLangPortugueseSpanish, 0},
 	DirRTVSLO:           {ttiLangSerbianCroatianSlovenian, 3},
 	DirHRT:              {ttiLangSerbianCroatianSlovenian, 3},
-	DirCT:               {ttiLangSerbianCroatianSlovenian, 3}, // Czech: č š ž from this subset (ceskatelevize.go)
+	DirCT:               {ttiLangSerbianCroatianSlovenian, 3}, // the cached page; Czech: č š ž from this subset (ceskatelevize.go). TTI output: see ttiOutputRecode
 }
 
 func init() {
@@ -119,7 +119,23 @@ var ttiSubsetLetters = map[int]map[rune]byte{
 	ttiLangItalian:                 {'£': 0x23, 'é': 0x40, '°': 0x5B, 'ç': 0x5C, 'ù': 0x60, 'à': 0x7B, 'ò': 0x7C, 'è': 0x7D, 'ì': 0x7E},
 	ttiLangFrench:                  {'é': 0x23, 'ï': 0x24, 'à': 0x40, 'ë': 0x5B, 'ê': 0x5C, 'ù': 0x5D, 'î': 0x5E, 'è': 0x60, 'â': 0x7B, 'ô': 0x7C, 'û': 0x7D, 'ç': 0x7E},
 	ttiLangPortugueseSpanish:       {'ç': 0x23, '¡': 0x40, 'á': 0x5B, 'é': 0x5C, 'í': 0x5D, 'ó': 0x5E, 'ú': 0x5F, '¿': 0x60, 'ü': 0x7B, 'ñ': 0x7C, 'è': 0x7D, 'à': 0x7E},
-	ttiLangCzechSlovak:             {},
+	ttiLangCzechSlovak:             {'é': 0x60, 'á': 0x7B, 'í': 0x5E, 'ú': 0x7D, 'ý': 0x5D},
+}
+
+// Stations whose TTI output uses another national option subset than their cached page. The cached CT-TEXT page holds
+// Serbian/Croatian/Slovenian bytes (Teletext64U has no Czech font, see ceskatelevize.go), but CT itself broadcasts
+// Czech/Slovak. So a TTI file of it gets the Czech/Slovak subset, and bytes maps the letters of the cached page to it.
+// ttiStationLanguage keeps describing the cached page, because the BBS and translation read the cached bytes with it.
+type ttiRecoding struct {
+	lang  ttiLanguage
+	bytes map[byte]byte // letter position in the cached page -> position (or a plain letter) in the TTI output
+}
+
+var ttiOutputRecode = map[string]ttiRecoding{
+	DirCT: {ttiLanguage{ttiLangCzechSlovak, 1}, map[byte]byte{ // Czech/Slovak: # ů č ť ž ý í ř é á ě ú š
+		0x24: 'E', 0x40: 'C', 0x5B: 'C', 0x5C: 'Z', 0x5D: 'D', 0x5E: 'S', // Ë Č Ć Ž Đ Š: the Czech subset has no capitals
+		0x5F: 'e', 0x60: 0x40, 0x7B: 'c', 0x7C: 0x5C, 0x7D: 'd', 0x7E: 0x7E, // ë č ć ž đ š
+	}},
 }
 
 // Plain replacement for ISO-8859-1 characters that aren't in the station's subset. Note: Teletext64U has additional G2 character set to support these
@@ -344,6 +360,10 @@ func ttiRows(data []byte) [][]byte {
 
 func buildTTI(dirStation string, page string, subpages [][]byte, subNr int) []byte {
 	lang := ttiStationLanguage[dirStation]
+	var recode map[byte]byte
+	if rc, ok := ttiOutputRecode[dirStation]; ok {
+		lang, recode = rc.lang, rc.bytes
+	}
 	var b bytes.Buffer
 	line := func(format string, args ...any) {
 		fmt.Fprintf(&b, format, args...)
@@ -396,7 +416,7 @@ func buildTTI(dirStation string, page string, subpages [][]byte, subNr int) []by
 			if r > 0 && bytes.Equal(row, bytes.Repeat([]byte{' '}, 40)) {
 				continue // a missing row is a row of spaces
 			}
-			line("OL,%d,%s", r, ttiEncodeRow(row, lang.lang))
+			line("OL,%d,%s", r, ttiEncodeRow(row, lang.lang, recode))
 		}
 		line("FL,%s,%s,%s,%s,0,100", links[0], links[1], links[2], links[3])
 	}
@@ -414,8 +434,9 @@ func ttiPSLanguage(lang int) int {
 	return (lang&1)<<9 | (lang&2)<<7 | (lang&4)<<5
 }
 
-// turns one row of a cached page into a TTI OL line: 7-bit teletext with ESC for the control codes
-func ttiEncodeRow(row []byte, lang int) []byte {
+// turns one row of a cached page into a TTI OL line: 7-bit teletext with ESC for the control codes.
+// recode (may be nil): letters of the cached page that get another position in the output subset (ttiOutputRecode)
+func ttiEncodeRow(row []byte, lang int, recode map[byte]byte) []byte {
 	var out []byte
 	graphics := false
 	for _, c := range row {
@@ -428,6 +449,10 @@ func ttiEncodeRow(row []byte, lang int) []byte {
 			c &= 0x7F
 		case c >= 0x80: // ISO-8859-1 letter
 			c = ttiLatin1(rune(c), lang)
+		case recode != nil && (!graphics || (c >= 0x40 && c < 0x60)): // a letter (in mosaic mode 0x40-0x5F are letters too)
+			if r, ok := recode[c]; ok {
+				c = r
+			}
 		}
 		if c < 0x20 {
 			out = append(out, 0x1B, c+0x40)

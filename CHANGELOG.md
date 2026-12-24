@@ -1,5 +1,13 @@
 # **Teletext64U** changelog
 
+## [3.2.1] - 2026-12-24
+
+### Fixed
+- ARD Text: fixed some issues in the html parser.
+- DR Tekst-TV: no longer shares a global variable with ARD Text.
+- CT-TEXT: TTI output now uses the Czech/Slovak character set with region 1,instead of Serbian/Croatian
+
+
 ## [3.2.0] - 2026-12-23
 
 ### Added

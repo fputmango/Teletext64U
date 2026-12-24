@@ -9,6 +9,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
 	"io"
 	"net/http"
@@ -19,19 +20,6 @@ import (
 	"strings"
 	"time"
 )
-
-// These characters are used in ARD-TEXT html classes, e.g. class='fgy bgb' means yellow character on a black background
-var ardColorMap = map[string]byte{
-	"b ": 0, // black, note: I have added black twice with an explicit space and single quote to prevent
-	"b'": 0, // black        the function that processes colors to pick blue accidently
-	"r":  1, // red
-	"g":  2, // green
-	"y":  3, // yellow
-	"bl": 4, // blue
-	"m":  5, // magenta
-	"c":  6, // cyan
-	"w":  7, // white
-}
 
 // html acccent marks with corresponding teletext values and other entities (far from complete, but all we need for now)
 var entityMap = map[string]byte{
@@ -53,10 +41,8 @@ var entityMap = map[string]byte{
 	"ouml":   0xF6, // ö
 	"uuml":   0xFC, // ü
 	"iuml":   0xEF, // ï
+	"deg":    0xB0, // °
 }
-
-// Used to determine mosaic/graphic character in ARD-TEXT
-var mosaicRe = regexp.MustCompile(`g1[a-z]([0-9a-fA-F]{2})\.gif`)
 
 // --- ARD-TEXT ---
 
@@ -178,7 +164,7 @@ func ardtextGetTeletexPage(pageNr string) bool {
 	copy(row0[7:], []byte(stationPage))
 	output = append(output, row0...)
 
-	rows := parseARDRows(resp.Body, parts[0] != "100")
+	rows := parseARDRows(resp.Body)
 
 	if len(rows) > 24 {
 		rows = rows[:24]
@@ -193,214 +179,265 @@ func ardtextGetTeletexPage(pageNr string) bool {
 	return true
 }
 
-var bgColor = byte(0)
-var skipNextSpace = false
-var colorPos = byte(0xFF)
-var currentRow = 1 // headerline = 0
-var colCorrected = false
+// --- Parsing the HTML of page_only.php ---
+//
+// The HTML is a grid: a <div> per row (rows 1-23), and in it spans like
+//
+//	<span class='fgbl bgb' style='width:20px;'><nobr><img src='./img/g1g7f.gif'><img src='./img/g1b6a.gif'></nobr></span>
+//
+// class: the foreground (fg) and background (bg) colour; width: the number of cells (10px per cell); content: a cell per
+// character, entity (&nbsp;) or image (a mosaic character). A row has 39 cells: columns 1-39. Column 0 is left out, it always
+// holds a control code.
+// ARD starts a new span at every change of colour, background or mosaic mode, and the first cell of that span is where the control
+// code is. That cell shows a space, or with Hold Mosaics the held mosaic character in the colour before the code: an image with
+// another colour than its span (g1g7f in the fgbl span above). So the bytes can be rebuilt cell by cell, with every control code
+// in its own cell, and nothing can shift: a span always gets the number of cells of its width.
+// Example, row 2 of the logo on most pages (the green and blue bar with half a cell of black between them):
+//
+//	col:  0  1  2  3  4  5  6  7  8  9 10 11
+//	     12 7F 1E 7F 7F 7F 7F 7F 14 6A 1D 07  Sport: ...
+//
+// green mosaics, Hold Mosaics at col 2 (shows the held block), blue mosaics at col 8 (still shows the held green block), 6A: a blue
+// right half (the left half is the black gap), new background at col 10 (shows the held 6A, blue on blue) and white text.
 
-func parseARDRows(r io.Reader, correctFirstRows bool) [][]byte {
-	data, _ := io.ReadAll(r)
-	i := 0
+// colours in the class names: class='fgy bgb' is yellow on black
+var ardClassColours = map[string]byte{"b": 0, "r": 1, "g": 2, "y": 3, "bl": 4, "m": 5, "c": 6, "w": 7}
 
-	currentRow = 1
-	colCorrected = false
+// colours in the image names, which differ from the class names for black and blue: g1b6a.gif is blue, g1bl7f.gif is black
+var ardImageColours = map[string]byte{"bl": 0, "r": 1, "g": 2, "y": 3, "b": 4, "m": 5, "c": 6, "w": 7}
 
-	var rows [][]byte
-	row := make([]byte, 40)
+var ardSpanRe = regexp.MustCompile(`<span class='fg(\w+)(?: bg(\w+))?' style='width:(\d+)px;'><nobr>(.*?)</nobr>`)
 
-	col := 0
-	currentColor := byte(TCC_ALPHA_WHITE)
+// an entity, a mosaic image (g1 + s for separated + colour + the mosaic character in hex), another tag, or a character
+var ardTokenRe = regexp.MustCompile(`&[a-zA-Z0-9#]+;|<img src='\./img/g1(s?)(bl|[a-z])([0-9a-fA-F]{2})\.gif'>|<[^>]*>|[^&<]`)
 
-	resetRow := func() {
-		row = make([]byte, 40)
-		for i := range row {
-			row[i] = 0x20
-		}
-		col = 0
-		currentColor = TCC_ALPHA_WHITE
-		colCorrected = false
+type ardCell struct {
+	mosaic bool
+	sep    bool
+	ch     byte // text: the character (ASCII or ISO-8859-1); mosaic: the mosaic character (0x20-0x3F, 0x60-0x7F)
+	colour byte // mosaic: the colour of the image
+}
+
+type ardSpan struct {
+	fg, bg byte
+	col    int // column of the first cell
+	cells  []ardCell
+}
+
+// the spans of every row
+func ardParseGrid(html string) [][]ardSpan {
+	// the statistics scripts after the page are not part of it
+	if i := strings.Index(html, "<!--"); i >= 0 {
+		html = html[:i]
 	}
+	// double height text (only on a few pages) is in a <p> after the span it belongs to: put it back in the span. Teletext64U uses
+	// the double size codes for orange, so it's shown in normal height.
+	html = strings.ReplaceAll(html, "</nobr></span><p class='doubleheight'>", "")
+	html = strings.ReplaceAll(html, "</p></nobr></span>", "</nobr></span>")
 
-	writeChar := func(b byte) {
-		if col >= 40 {
-			return
-		}
-
-		// The ARD-TEXT website pulls off some trick that seems not possible
-		// We have to correct some weird html behaviour on row 1, 2 and 3 (every page after 100)
-		// Handle code for line 2 (text) and line 1 + 3 (only mosaic)
-
-		if correctFirstRows {
-			if !colCorrected && currentRow < 4 {
-				if currentRow == 1 || currentRow == 3 {
-					if col == 11 {
-						// we have to swap and shuffle some bytes here
-						var saveValue byte = row[8]
-						row[8] = row[9]
-						row[10] = row[9]
-						row[9] = saveValue
-						colCorrected = true
+	var rows [][]ardSpan
+	for _, div := range strings.Split(html, "<div>")[1:] {
+		var spans []ardSpan
+		col := 1
+		for _, m := range ardSpanRe.FindAllStringSubmatch(div, -1) {
+			width, _ := strconv.Atoi(m[3])
+			n := width / 10                                                              // 0: only a control code, in the column before (column 0 at the start of a row)
+			s := ardSpan{fg: ardClassColours[m[1]], bg: ardClassColours[m[2]], col: col} // no bg class: black
+			for _, t := range ardTokenRe.FindAllStringSubmatch(m[4], -1) {
+				tok := t[0]
+				switch {
+				case strings.HasPrefix(tok, "<img"):
+					v, _ := strconv.ParseUint(t[3], 16, 8)
+					s.cells = append(s.cells, ardCell{mosaic: true, sep: t[1] == "s", ch: byte(v), colour: ardImageColours[t[2]]})
+				case strings.HasPrefix(tok, "<"): // a link around a page number, ...
+				case strings.HasPrefix(tok, "&"):
+					c, ok := entityMap[strings.Trim(tok, "&;")]
+					if !ok {
+						c = '?'
 					}
-				} else {
-					// detect first space
-					if col == 15 {
-						row[9] = row[8]
-						// we need to set a text color, not a mosiac color, so correct this if needed
-						if row[9] > 0x10 {
-							row[9] -= 0x10
-						}
-						// extra fully filled mosaic
-						row[8] = 0xFF
-						row[10] = 0x1D
-						row[11] = TCC_ALPHA_WHITE
-						row[12] = 0x20
-						row[13] = 0x20
-						col = 12
-						colCorrected = true
-					}
+					s.cells = append(s.cells, ardCell{ch: c})
+				default:
+					s.cells = append(s.cells, ardCell{ch: tok[0]})
 				}
 			}
+			// the width decides the number of cells
+			for len(s.cells) < n {
+				s.cells = append(s.cells, ardCell{ch: ' '})
+			}
+			s.cells = s.cells[:n]
+			spans = append(spans, s)
+			col += n
 		}
-		row[col] = b
-		col++
+		rows = append(rows, spans)
+	}
+	return rows
+}
+
+// the mode a span needs: mosaic if it has a mosaic in its own colour, text if it has a letter, otherwise (only spaces or held
+// mosaics) the current mode
+func ardSpanMosaic(s ardSpan, current bool) bool {
+	for _, c := range s.cells {
+		if c.mosaic && c.colour == s.fg {
+			return true
+		}
+		if !c.mosaic && c.ch != ' ' {
+			return false
+		}
+	}
+	return current
+}
+
+// a cell is held: a mosaic in another colour than its span, shown on the control code cell with Hold Mosaics
+func ardHeld(s ardSpan, c ardCell) bool {
+	return c.mosaic && c.colour != s.fg
+}
+
+// turns the spans of a row into 40 bytes: text as is, mosaics as 7-bit bytes (0x20-0x3F, 0x60-0x7F) and the control codes.
+// Note: not with bit 7 set: Teletext64U then draws the block, but doesn't remember it for Hold Mosaics, and draws it contiguous
+// after Separated Mosaics.
+func ardEncodeRow(spans []ardSpan) []byte {
+	out := bytes.Repeat([]byte{' '}, 40)
+	isMosaic := make([]bool, 40) // the byte at this column is a mosaic character
+	fg, bg := byte(TCC_ALPHA_WHITE), byte(0)
+	mosaic, sep, hold := false, false, false
+
+	// a free cell for a control code: column 0, or a cell that shows a space (a held mosaic counts as a space here: its span starts there)
+	free := func(col int) bool {
+		if col <= 0 {
+			return col == 0
+		}
+		for _, s := range spans {
+			if col >= s.col && col < s.col+len(s.cells) {
+				c := s.cells[col-s.col]
+				return (!c.mosaic && c.ch == ' ') || ardHeld(s, c) || (c.mosaic && c.ch == 0x20)
+			}
+		}
+		return false
+	}
+	used := make([]bool, 40) // has a control code
+
+	// Hold Mosaics before column p: on a mosaic that repeats the one before it, so the code cell still shows the same block
+	setHold := func(p int) bool {
+		for q := p - 1; q >= 2; q-- {
+			if !isMosaic[q] || !isMosaic[q-1] {
+				return false // the mosaic run ends here
+			}
+			if out[q] == out[q-1] {
+				out[q] = TCC_HOLD_MOSAICS
+				isMosaic[q] = false
+				return true
+			}
+		}
+		return false
 	}
 
-	parseEntity := func() {
-		start := i
-		for i < len(data) && data[i] != ';' && data[i] != '<' && data[i] != '>' && data[i] != '&' && (i-start) < 8 {
-			i++
+	for _, s := range spans {
+		wantMosaic := ardSpanMosaic(s, mosaic)
+
+		// the control codes this span needs, in order (followed in nfg/nmosaic, so New Background gets the right colour)
+		var codes []byte
+		colourCode := func(colour byte, m bool) byte {
+			if m {
+				return colour + 0x10
+			}
+			return colour
 		}
-
-		if i >= len(data) || data[i] != ';' {
-			// Not a valid entity — treat '&' as a literal ampersand
-			i = start
-			writeChar('&')
-			return
-		}
-
-		entityName := string(data[start:i])
-
-		if b, ok := entityMap[entityName]; ok {
-
-			if b == 0x20 {
-				if skipNextSpace && !(col == 1) {
-					skipNextSpace = false
-				} else {
-					skipNextSpace = false
-					writeChar(b)
-				}
+		nfg, nmosaic := fg, mosaic
+		if s.bg != bg {
+			if s.bg == 0 {
+				codes = append(codes, TCC_BLACK_BACKGROUND)
 			} else {
-				skipNextSpace = false
-				writeChar(b)
+				if nfg != s.bg {
+					nfg, nmosaic = s.bg, wantMosaic // New Background takes the foreground colour
+					codes = append(codes, colourCode(nfg, nmosaic))
+				}
+				codes = append(codes, TCC_NEW_BACKGROUND)
+			}
+		}
+		if s.fg != nfg || wantMosaic != nmosaic {
+			codes = append(codes, colourCode(s.fg, wantMosaic))
+		}
+
+		// the code cells: the first cell of the span, or the cell before it when that one has content (a span at column 1 has
+		// its code in column 0); more codes take the next cells
+		p := s.col
+		if len(codes) > 0 && (len(s.cells) == 0 || !free(p)) && free(p-1) && !used[p-1] {
+			p--
+		}
+		if len(codes) > 0 && p < 40 && p == s.col && ardHeld(s, s.cells[0]) && !hold {
+			hold = setHold(p)
+		}
+		for k, code := range codes {
+			if p+k < 40 {
+				out[p+k] = code
+				isMosaic[p+k] = false
+				used[p+k] = true
+			}
+		}
+		// follow the codes
+		for _, code := range codes {
+			switch {
+			case code <= 0x07:
+				fg, mosaic = code, false
+			case code >= 0x10 && code <= 0x17:
+				fg, mosaic = code-0x10, true
+			case code == TCC_BLACK_BACKGROUND:
+				bg = 0
+			case code == TCC_NEW_BACKGROUND:
+				bg = fg
 			}
 		}
 
-		// Move past the ';'
-		if i < len(data) {
-			i++
-		}
-	}
-
-	parseSpan := func(tag string) {
-		for name, val := range ardColorMap {
-			// fg and bg same color? Then ok return value will be true -> set bg color!
-			tmpVal, ok := ExtractColor(tag)
-			if ok {
-				bgColor = tmpVal
-				currentColor = bgColor
-				writeChar(currentColor)
-				writeChar(byte(TCC_NEW_BACKGROUND))
-				skipNextSpace = true
-				return
-			}
-			if strings.Contains(tag, "fg"+name) && !strings.Contains(tag, ":0px") {
-				currentColor = val
-				colorPos = byte(col) // save the column to add 0x10 if we encounter a mosaic
-				skipNextSpace = true
-				writeChar(currentColor)
-				return
-			}
-		}
-	}
-
-	parseImg := func(tag string) {
-		m := mosaicRe.FindStringSubmatch(tag)
-
-		if len(m) != 2 {
-			return
-		}
-
-		var v byte
-		fmt.Sscanf(m[1], "%x", &v)
-		mosaic := byte(v + 0x80)
-		writeChar(mosaic)
-		skipNextSpace = false
-		// correct color control code offset if needed
-		if colorPos != 0xFF {
-			row[colorPos] += 0x10
-			colorPos = 0xFF
-		}
-	}
-
-	parseTag := func() {
-		start := i
-
-		for i < len(data) && data[i] != '>' {
-			i++
-		}
-
-		tag := string(data[start:i])
-		i++
-
-		if strings.HasPrefix(tag, "div") {
-			if col > 0 {
-				rows = append(rows, row)
-			}
-			resetRow()
-			return
-		}
-
-		if strings.HasPrefix(tag, "/div") {
-			return
-		}
-
-		if strings.HasPrefix(tag, "span") {
-			parseSpan(tag)
-			return
-		}
-
-		if strings.HasPrefix(tag, "img") {
-			parseImg(tag)
-			return
-		}
-	}
-
-	resetRow()
-
-	for i < len(data) {
-		c := data[i]
-		i++
-
-		switch c {
-		case '<':
-			parseTag()
-		case '&':
-			parseEntity()
-		case '\n', '\r', '\t':
-			currentRow++
-			continue
-		default:
-			if c < 32 {
+		// the cells, except the ones that got a code
+		for i, c := range s.cells {
+			col := s.col + i
+			if col >= 40 || used[col] {
 				continue
 			}
-			skipNextSpace = false
-			writeChar(c)
+			switch {
+			case c.mosaic && ardHeld(s, c):
+				// shown by Hold Mosaics on a code cell; elsewhere a space
+			case c.mosaic:
+				if c.sep != sep {
+					// the class doesn't change for separated mosaics, so there's no new span: the code goes in the space before
+					code := byte(TCC_CONTINUOUS_MOSAICS)
+					if c.sep {
+						code = TCC_SEPERATED_MOSAICS
+					}
+					sep = c.sep
+					// in a free cell before it, as long as there is no visible mosaic in between (its separation would change)
+					placed := false
+					for k := col - 1; k >= 0; k-- {
+						if !used[k] && free(k) {
+							out[k], isMosaic[k], used[k] = code, false, true
+							placed = true
+							break
+						}
+						if isMosaic[k] && out[k] != ' ' {
+							break
+						}
+					}
+					if !placed {
+						out[col], used[col] = code, true
+						continue
+					}
+				}
+				out[col] = c.ch
+				isMosaic[col] = true
+			default:
+				out[col] = c.ch
+			}
 		}
 	}
+	return out
+}
 
-	if col > 0 {
-		rows = append(rows, row)
+// the 23 rows of the page and an extra fastext row
+func parseARDRows(r io.Reader) [][]byte {
+	data, _ := io.ReadAll(r)
+	var rows [][]byte
+	for _, spans := range ardParseGrid(string(data)) {
+		rows = append(rows, ardEncodeRow(spans))
 	}
 
 	/*
@@ -409,61 +446,9 @@ func parseARDRows(r io.Reader, correctFirstRows bool) [][]byte {
 		What I did (for now): provide some fixed FTL links. I think it's better than nothing.
 		Of course, this could be made more fancy with dynamic info from the HTML page in the future.
 	*/
-	resetRow()
+	row := bytes.Repeat([]byte{' '}, 40)
 	copy(row[0:], "\x01Startseite   \x02Sport    \x03Wetter   \x06B\xF6rse") // Börse
-	rows = append(rows, row)
-
-	/*	if correctFirstRows {
-			rows[0][2] = TCC_HOLD_MOSAICS
-			rows[0][9] = 0x30
-			rows[0][10] = 0x14
-			rows[1][9] = 0x35
-			rows[2][9] = 0x21
-		}
-	*/
-	return rows
-}
-
-func ExtractColor(tag string) (byte, bool) {
-	// ignore
-	if !strings.Contains(tag, ":10px") {
-		return 0, false
-	}
-
-	fgIdx := strings.Index(tag, "fg")
-	bgIdx := strings.Index(tag, "bg")
-
-	if fgIdx == -1 || bgIdx == -1 {
-		return 0, false
-	}
-
-	extract := func(start int) string {
-		// Move pointer past "fg" or "bg"
-		ptr := start + 2
-		res := ""
-		for ptr < len(tag) {
-			char := tag[ptr]
-			// Stop if we hit a non-lowercase letter (like ':', ' ', or '"')
-			if char < 'a' || char > 'z' {
-				break
-			}
-			res += string(char)
-			ptr++
-		}
-		return res
-	}
-
-	fgName := extract(fgIdx)
-	bgName := extract(bgIdx)
-
-	// detect if both fg and bg are set to the same color => if we encounter this we have to set the background color
-	if fgName != "" && fgName == bgName {
-		if val, ok := ardColorMap[fgName]; ok {
-			return val, true
-		}
-	}
-
-	return 0, false
+	return append(rows, row)
 }
 
 func getArdDate() string {
