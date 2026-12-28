@@ -37,6 +37,7 @@
 .export _wic64_load_and_run
 .export _wic64_blink
 .export _wic64_set_remote_timeout
+.export _wic64_keep_irq
 
 .import popax
 .importzp ptr1, ptr2
@@ -153,6 +154,7 @@ wic64_tapebuf_stub:
 _wic64_status:        .res 1
 _wic64_response_size: .res 2
 wic64_user_irq:       .res 1
+_wic64_keep_irq:      .res 1    ; nonzero: leave IRQs on during transfers (see wic64_begin)
 wic64_count_l:        .res 1
 wic64_count_m:        .res 1
 wic64_count_h:        .res 1
@@ -234,8 +236,8 @@ wic64_wait_ok:
         rts
 
 ; -------------------------------------------------------------------
-; Busy indicator. IRQs are off during a transfer (see wic64_begin), so the
-; waiting for the server can't be shown by an IRQ routine. Instead the
+; Busy indicator. IRQs are normally off during a transfer (see wic64_begin),
+; so the waiting for the server can't be shown by an IRQ routine. Instead the
 ; FLAG2 wait loop above calls wic64_blink_tick on every raster-MSB flip
 ; (~100 per second). Every 5 flips (~50 ms, like the 3 jiffies of the UCI
 ; edition) it shows the next frame of the same animation as the UCI edition:
@@ -298,6 +300,15 @@ wic64_blink_right:    .byte $00, $10, $10, $00
 ; -------------------------------------------------------------------
 ; wic64_begin: prepare CIA #2 and disable IRQs around a transfer.
 ;
+; IRQs stay on when wic64_keep_irq is nonzero (the start-up screen sets it
+; for its raster split). That is safe because every byte goes with a
+; handshake: FLAG2 is latched by the CIA and the ESP waits for the /PC2 of
+; our read, so an IRQ only pauses the transfer; no loop here counts cycles
+; (timeouts and the busy dots use the raster MSB). An IRQ routine must not
+; read $DD0D (that clears the FLAG2 latch) or write $DD00 (PA2 is ours).
+; The kernal IRQ, the mouse driver and a $D018 raster split do neither.
+; NMIs were never blocked by SEI anyway.
+;
 ; Forces the CIA to 1 MHz with an explicit fast->slow edge ($D07B, then
 ; $D07A), waits for the speed change to settle (one raster-MSB flip) and
 ; clears any stale FLAG2 latch.
@@ -334,8 +345,10 @@ wic64_begin:
         pla
         and     #$04
         sta     wic64_user_irq
+        lda     _wic64_keep_irq
+        bne     :+
         sei
-        clc
+:       clc
         rts
 
 ; -------------------------------------------------------------------
@@ -864,6 +877,8 @@ _wic64_load_and_run:
         sta     wic64_actual_hi
 
         jsr     wic64_begin
+        sei                             ; always: the stub overwrites the program,
+                                        ; IRQ vectors may point into it
         jsr     wic64_send_header
         bcs     @lar_timeout
         jsr     wic64_send_data         ; send URL payload

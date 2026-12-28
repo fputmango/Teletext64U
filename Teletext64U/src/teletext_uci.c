@@ -32,54 +32,33 @@ https://github.com/markusC64/1541ultimate2/tree/master/doc
 // Ultimate Command Interface register
 #define UCI_ID (*(unsigned char*)0xDF1D)
 
-// Ultimate speed control
-#define U64_TURBO_SLOW  (*(volatile unsigned char *)0xD07A)
-#define U64_TURBO_FAST  (*(volatile unsigned char *)0xD07B)
-#define U64_TURBO_CTRL  (*(volatile unsigned char *)0xD031)
-
-// Ultimate speed indices
-#define U64_SPEED_1MHZ   0
-#define U64_SPEED_4MHZ   3
-#define U64_SPEED_8MHZ   5
-#define U64_SPEED_20MHZ  9
-#define U64_SPEED_32MHZ  11
-#define U64_SPEED_40MHZ  12
-#define U64_SPEED_48MHZ  13
-
 #include "teletext_common.c"
 
 bool UCI_enabled(void) {
 	return UCI_ID == 201;
 }
 
-unsigned char detect_u64_turbo_mode(void) {
-	volatile unsigned char *ctrl = (volatile unsigned char *)0xD031;
-	unsigned char saved, probe, readback;
-	
-	saved = *ctrl;
-	probe = (saved == 0x05) ? 0x06 : 0x05;
-	*ctrl = probe;
-	readback = *ctrl;
-	*ctrl = saved;
-	return (readback == probe);
-}
-
 #if !defined(UCI_STANDALONE)
-bool proxy_running(void) {
-	static unsigned char socketnr = 0;
-	
-	textcolor(SCREEN_COLOR_WHITE);
-	cputs("PetsciiProxy: ");
+// Step "Connected to <server>": a TCP connection to the server of the config; stops with an error if it fails
+void proxy_running(void) {
+	unsigned char socketnr;
+
+	step_begin();
+	cputs("Connecting to ");
+	print_server();
 	uii_settarget(TARGET_NETWORK);
 	uii_getinterfacecount();
 	socketnr = uii_tcpconnect(host, config.port);
+	step_retext();
 	if (socketnr == 0) {
-		cputs("could not connect!\r\n\n");
-	} else {
-		cputs("detected\r\n\n");
-		uii_socketclose(socketnr);
+		cputs("No answer from ");
+		print_server();
+		step_fail("Server unreachable: run config");
 	}
-	return socketnr > 0;
+	uii_socketclose(socketnr);
+	cputs("Connected to ");
+	print_server();
+	step_ok();
 }
 #endif
 
@@ -196,7 +175,7 @@ static void get_teletext_page_impl(const char *pageStr, int subPageNumber) {
 
 		while (kbhit()) cgetc();
 
-		// Note: I dont use the ways faster process_page_bytes.s in the UCI edition. Not linking this is saves me 1.1KB
+		// Note: I dont use the way faster process_page_bytes.s in the UCI edition.
 		for (i=0; i<datacount; ++i) {
 			result = process_page_byte(uii_data[2+i]);
 			if (result == -1) { uii_socketclose(socketnr); return; }
@@ -383,12 +362,8 @@ static char wud_key[13];	// MAC+NUL
 //To save MAIN space it is placed in the OVERLAY area (see teletext64-wic64.cfg)
 #pragma code-name (push, "OVLCODE")
 #pragma rodata-name (push, "OVLRODATA")
-static const char ovl_msg8[] = "Saving settings to server...";
-static const char ovl_msg9[] = "Could not read the network MAC-address.\r\nCheck that the Ultimate is connected\r\nto your network, and update its\r\nfirmware if the problem remains.\r\n";
-static const char ovl_msg10[] = "Connecting to " PETSCIIPROXY "...";
-static const char ovl_msg11[] = "Could not reach " PETSCIIPROXY ".\r\nCheck the network settings of your\r\nUltimate and try again.\r\n";
-static const char ovl_msg12[] = "(or press cursor right to continue)";
-static const char ovl_msg13[] = " to change config (";
+static const char ovl_connecting[] = "Connecting to ";
+static const char ovl_proxy[] = PETSCIIPROXY;
 
 #define SETTINGS_OVL
 #include "settings_screen.c"
@@ -461,105 +436,45 @@ static bool wud_save(void) {
 	return uci_http_get(path, &reply, 1) == 1 && reply == 0x00;
 }
 
-static void clear_startup_rows(void) {
-	unsigned char r;
-
-	for (r=7; r<23; ++r) {
-		gotoxy(0,r);
-		cclear(40);
-	}
-	gotoxy(0,7);
-}
-
-static void save_settings_message(void) {
-	clrscr();
-	POKEW(0xD020,0);
-	gotoxy(0,0);
-	textcolor(SCREEN_COLOR_WHITE);
-	cputs(ovl_msg8);
-	if (!wud_save()) {
-		textcolor(SCREEN_COLOR_RED);
-		cputs("failed!\r\n");
-	} else {
-		cputs("done\r\n");
-	}
-	delay_jiffies(30);
-}
-
 static void uci_startup_config(void) {
 	unsigned char wud_status;
 
 	strcpy(host, PETSCIIPROXY_HOST);
 	config.port = PETSCIIPROXY_PORT;
 
-	textcolor(SCREEN_COLOR_WHITE);
-	cputs("Network adapter: ");
+	// step "Connected to petsciiproxy.nl": the MAC-address of the Ultimate is the id of the user's config
+	step_begin();
+	cputs(ovl_connecting);
+	step_value(ovl_proxy);
 	if (!uci_get_mac_key(wud_key)) {
-		textcolor(SCREEN_COLOR_RED);
-		cputs("failed\r\n\n");
-		textcolor(SCREEN_COLOR_WHITE);
-		cputs(ovl_msg9);
-		exit(0);
+		step_retext();
+		cputs("No network: no MAC-address");
+		step_fail("Check the network of the Ultimate");
 	}
-	textcolor(SCREEN_COLOR_YELLOW);
-	cputs("OK\r\n");
-
-	textcolor(SCREEN_COLOR_WHITE);
-	cputs(ovl_msg10);
 	wud_status = wud_load();
+	step_retext();
 	if (wud_status == WUD_STATUS_ERROR) {
-		textcolor(SCREEN_COLOR_RED);
-		cputs("failed\r\n\n");
-		textcolor(SCREEN_COLOR_WHITE);
-		cputs(ovl_msg11);
-		exit(0);
+		cputs("No answer from ");
+		step_value(ovl_proxy);
+		step_fail("Server unreachable, try later");
 	}
+	cputs("Connected to ");
+	step_value(ovl_proxy);
+	step_ok();
 
+	// step "Config loaded from server", or the settings screen for a first-time user
+	step_begin();
 	if (wud_status == WUD_STATUS_OK) {
-		unsigned char secs, row;
-		bool go_settings = false;
-		bool just_go_on_with_it = false;
-
-		textcolor(SCREEN_COLOR_YELLOW);
-		cputs("ok\r\n\n");
-		// make room if turbo advise was put on screen
-		if (wherey() > 13) clear_startup_rows();
-		config_show();
-		row = wherey();
-		textcolor(SCREEN_COLOR_WHITE);
-		gotoxy(0,row+1);
-		cputs(ovl_msg12);
-		for (secs = 10; secs > 0 && !(go_settings || just_go_on_with_it); --secs) {
-			unsigned long t;
-			char secsbuf[4];
-
-			gotoxy(0,row);
-			textcolor(SCREEN_COLOR_WHITE);
-			cputs("Press ");
-			textcolor(SCREEN_COLOR_YELLOW);
-			cputs("F2");
-			textcolor(SCREEN_COLOR_WHITE);
-			cputs(ovl_msg13);
-			cputs(utoa(secs, secsbuf, 10));
-			cputs(") ");
-			t = get_jiffies();
-			while ((get_jiffies() - t) < JIFFIES_PER_SECOND) {
-				if (kbhit()) {
-					unsigned char key = cgetc();
-					if (key == KEY_F2) { go_settings = true; break; }
-					if (key == KEY_CRSR_RIGHT) { just_go_on_with_it = true; break; }
-				}
-			}
-		}
-		if (go_settings) {
+		cputs("Config loaded from server");
+		step_ok();
+		startup_start_page();
+		if (startup_f2_countdown()) {
 			settings_screen();
-			save_settings_message();
-		} else {
-			gotoxy(0,row+2); // loading fonts... message
+			startup_settings_done(wud_save());
 		}
 	} else {
-		textcolor(SCREEN_COLOR_YELLOW);
-		cputs("not found\r\n"); // user preferences
+		cputs("No config on server yet");
+		step_warn();
 		delay_jiffies(60);
 
 		config.refreshtime = 60;
@@ -568,7 +483,7 @@ static void uci_startup_config(void) {
 		config.startpage = 101;
 
 		settings_screen();
-		save_settings_message();
+		startup_settings_done(wud_save());
 	}
 	refresh_interval_jiffies = (unsigned long)config.refreshtime * JIFFIES_PER_SECOND;
 }
@@ -589,66 +504,36 @@ void main(void) {
 	
 	welcome_screen();
 
+	startup_cpu_step(true);
+
+	step_begin();
 	if (!UCI_enabled()) {
-		gotoxy(0,7);
-		textcolor(SCREEN_COLOR_YELLOW);
-		cputs("No Command Interface detected!\r\n\n");
-		textcolor(SCREEN_COLOR_WHITE);
-		cputs("This program requires: a C64 Ultimate,\r\nUltimate 64 or a stock C64 with an\r\nUltimate II+ cartridge.\r\n\n");
-		cputs("* Activate the menu (C= + RESTORE)\r\n* Select MEMORY & ROMS\r\n");
-		cputs("* Set Command Interface to Enabled\r\n\n>> Reboot and run program again\r\n");
-		exit(0);
+		cputs("No Command Interface found");
+		gotoxy(2, wherey() + 1);
+		cputs("Enable it in the Ultimate menu:");
+		gotoxy(2, wherey() + 1);
+		cputs("C= + RESTORE, MEMORY & ROMS,");
+		gotoxy(2, wherey() + 1);
+		cputs("Command Interface: Enabled");
+		step_fail("Enable the Command Interface");
 	}
-
-	show_F8_for_help();
-
-	if (detect_u64_turbo_mode()) {
-		U64_TURBO_CTRL = U64_SPEED_40MHZ; // for near instant displaying Teletext pages
-		cputs("C64U/U64 Turbo Registers enabled\r\n");
-		cputs("Setting CPU speed to 40Mhz\r\n\n");
-	} else {
-		textcolor(SCREEN_COLOR_YELLOW);
-		cputs("To enjoy full speed:\r\n\n");
-		textcolor(SCREEN_COLOR_WHITE);
-		cputs("* Activate menu\r\n* Select TURBO BOOST\r\n");
-		cputs("* Set Turbo Control to:\r\n  C64U Turbo Registers\r\n\n");
-	}
+	step_value("UCI");
+	cputs(" found");
+	step_ok();
 
 #ifdef UCI_STANDALONE
 	uci_startup_config();
 #else
-	if (!config_load()) {
-		cputs("No config found; run config util\r\n");
-		exit(0);
-	}
+	config_load();
+	proxy_running();
+	startup_start_page();
 #endif
 	station_index = config.station;
 	currentPageNumber = config.startpage;
 
-#ifndef UCI_STANDALONE
-	if (!proxy_running()) exit(0);
-#endif
+	startup_load_fonts_and_mouse();
 
-	textcolor(SCREEN_COLOR_WHITE);
-	cputs("Loading fonts...");
-	if (!load_fonts_at_startup()) {
-		cputs("Failed to load fonts\r\n");
-		exit(0);
-	}
-	apply_language(stations[station_index].lang);
-	cputs("done\r\n");
-
-#ifdef MOUSESUPPORT
-	textcolor(SCREEN_COLOR_WHITE);
-	cputs("Loading mouse driver....");
-	if (mouse_driver_load()) {
-		cputs("done\r\n");
-	} else {
-		cputs("not available\r\n");
-	}
-#endif
-
-	show_wait_bar(3);
+	startup_screen_end();
 	init_bitmap_mode();
 	init_row_tables();
 	init_font_ptr();

@@ -25,6 +25,11 @@ extern "C" {
 extern unsigned char wic64_status;
 extern unsigned int  wic64_response_size;
 
+// 0 (default): IRQs are off during each transfer. Nonzero: IRQs stay on, so an IRQ
+// routine (raster split, mouse) keeps running while the WiC64 works. wic64_load_and_run
+// always switches them off.
+extern unsigned char wic64_keep_irq;
+
 // returns nonzero if the WiC64 responds
 unsigned char wic64_detect(void);
 

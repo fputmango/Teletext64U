@@ -263,26 +263,24 @@ void get_teletext_page_str(const char *pageStr, int subPageNumber) {
 	get_teletext_page_impl(pageStr, subPageNumber);
 }
 
-// At startup read MAC-address, load or create config from serrver
-#pragma code-name (push, "OVLCODE")
-#pragma rodata-name (push, "OVLRODATA")
+// At startup read MAC-address, load or create config from serrver. In main memory (the Meatloaf edition has
+// room there): the overlay is full.
 static void meatloaf_startup_config(void) {
 	unsigned char wud_status;
 
-	gotoxy(0,7);
-	textcolor(SCREEN_COLOR_WHITE);
-	cputs("Meatloaf: ");
+	// step "Meatloaf found": its MAC-address (the id of the user's config) is the first answer it gives
+	step_begin();
+	cputs("Looking for Meatloaf");
 	if (!meatloaf_get_mac(wud_mac)) {
-		textcolor(SCREEN_COLOR_RED);
-		cputs("could not read MAC-address\r\n");
-		textcolor(SCREEN_COLOR_WHITE);
-		cputs("\r\nPossible solution: flash your Meatloaf\r\nwith the lastest firmware\r\n");
-		delay_jiffies(255);
-		exit(0);
+		step_retext();
+		cputs("No MAC-address from the ");
+		step_value("Meatloaf");
+		step_fail("Update the Meatloaf firmware");
 	}
-	textcolor(SCREEN_COLOR_YELLOW);
-	cputs("OK\r\n"); //cputs(wud_mac); // don't show MAC-address anymore
-	cputs("\r\n");
+	step_retext();
+	step_value("Meatloaf");
+	cputs(" found");
+	step_ok();
 
 	// Convert MAC-address to lowercase
 	{
@@ -329,66 +327,34 @@ static void meatloaf_startup_config(void) {
 	strcat(wud_url_s, wud_mac_id);
 	strcat(wud_url_s, "/s/0000000000000000");
 
-	textcolor(SCREEN_COLOR_WHITE);
-	cputs("Connecting to " PETSCIIPROXY "...");
+	// step "Connected to petsciiproxy.nl"
+	step_begin();
+	cputs("Connecting to ");
+	step_value(PETSCIIPROXY);
 	wud_status = wud_load();
+	step_retext();
+	if (wud_status == 0xFF) {
+		cputs("No answer from ");
+		step_value(PETSCIIPROXY);
+		step_fail("Server unreachable, try later");
+	}
+	cputs("Connected to ");
+	step_value(PETSCIIPROXY);
+	step_ok();
+
+	// step "Config loaded from server", or the settings screen for a first-time user
+	step_begin();
 	if (wud_status == 0x00) {
-		cputs("ok\r\n\n");
-		config_show();
-		{
-			unsigned char secs;
-			bool go_settings = false;
-			bool just_go_on_with_it = false;
-			textcolor(SCREEN_COLOR_WHITE);
-			gotoxy(0,17);
-			cputs("(or press cursor right to continue)");
-			for (secs = 10; secs > 0 && !(go_settings || just_go_on_with_it); --secs) {
-				unsigned long t;
-				gotoxy(0,16);
-				textcolor(SCREEN_COLOR_WHITE);
-				cputs("Press ");
-				textcolor(SCREEN_COLOR_YELLOW);
-				cputs("F2");
-				textcolor(SCREEN_COLOR_WHITE);
-				{
-					char secsbuf[4];
-					cputs(" to change config (");
-					cputs(utoa(secs, secsbuf, 10));
-					cputs(") ");
-				}
-				t = get_jiffies();
-				while ((get_jiffies() - t) < JIFFIES_PER_SECOND) {
-					if (kbhit()) {
-						unsigned char k = cgetc();
-						if (k == KEY_F2) { go_settings = true; break; }
-						if (k == KEY_CRSR_RIGHT) { just_go_on_with_it = true; break; }
-					}
-				}
-			}
-			if (go_settings) {
-				settings_screen();
-				// start at the top of a clear screen: cputs() does not scroll, so a new line after row 24 would
-				// put the next messages ("Loading fonts...") outside the screen memory
-				clrscr();
-				POKEW(0xD020, 0x00);
-				gotoxy(0,0);
-				textcolor(SCREEN_COLOR_WHITE);
-				cputs("Saving settings to server...");
-				if (!wud_save()) {
-					textcolor(SCREEN_COLOR_RED);
-					cputs("failed!\r\n");
-					delay_jiffies(30);
-				} else {
-					cputs("done\r\n");
-					delay_jiffies(30);
-				}
-			} else {
-				cputs("\r\n\n\n");
-			}
+		cputs("Config loaded from server");
+		step_ok();
+		startup_start_page();
+		if (startup_f2_countdown()) {
+			settings_screen();
+			startup_settings_done(wud_save());
 		}
 	} else {
-		textcolor(SCREEN_COLOR_YELLOW);
-		cputs("not found\r\n"); // user preferences
+		cputs("No config on server yet");
+		step_warn();
 		delay_jiffies(60);
 
 		// set defaults
@@ -398,26 +364,12 @@ static void meatloaf_startup_config(void) {
 		config.startpage = 101;
 
 		settings_screen();
-		clrscr();
-		POKEW(0xD020, 0x00);
-		gotoxy(0,0);
-		textcolor(SCREEN_COLOR_WHITE);
-		cputs("Saving settings to server...");
-		if (!wud_save()) {
-			textcolor(SCREEN_COLOR_RED);
-			cputs("failed!\r\n");
-			delay_jiffies(30);
-		} else {
-			cputs("done\r\n");
-			delay_jiffies(30);
-		}
+		startup_settings_done(wud_save());
 	}
 	strcpy(host, "PETSCIIPROXY.NL");
 	config.port = PETSCIIPROXY_PORT;
 	refresh_interval_jiffies = (unsigned long)config.refreshtime * JIFFIES_PER_SECOND;
 }
-#pragma rodata-name (pop)
-#pragma code-name (pop)
 
 bool fetch_font_file(FontFileKind kind, bool thin, unsigned char *dest, unsigned int len) {
 	char url[64]; // has to fit urls like these "http://petsciiproxy.nl/fonts/teletext-languages-bold.bin"
@@ -460,38 +412,25 @@ void main(void) {
 		unsigned heap_start = get_heap_start();
 		_heapadd((void *)heap_start, HEAP_TOP - heap_start);
 	}
-	// The BSS window (~490 B) is barely enough for mod_load() (~465-487 B), so two more regions are needed
-	_heapadd((void *)MLF_HEAP1_ADDR, MLF_HEAP1_SIZE);
-	_heapadd((void *)MLF_HEAP2_ADDR, MLF_HEAP2_SIZE);
 #endif
 
 	welcome_screen();
-	show_F8_for_help();
 
+#ifdef MOUSESUPPORT
+	// The BSS window (~490 B) is barely enough for mod_load() (~465-487 B), so two more regions are needed.
+	// Only after welcome_screen(): until then the overlay holds start-up screen data at $9C00-$9FFF.
+	_heapadd((void *)MLF_HEAP1_ADDR, MLF_HEAP1_SIZE);
+	_heapadd((void *)MLF_HEAP2_ADDR, MLF_HEAP2_SIZE);
+#endif
+	startup_cpu_step(false);
 	meatloaf_startup_config();
 
 	station_index = config.station;
 	currentPageNumber = config.startpage;
 
-	textcolor(SCREEN_COLOR_WHITE);
-	cputs("Loading fonts...");
-	if (!load_fonts_at_startup()) {
-		cputs("Failed to load fonts\r\n");
-		exit(0);
-	}
-	apply_language(stations[station_index].lang);
-	cputs("done\r\n");
+	startup_load_fonts_and_mouse();	// one row: "Loading...<name>", ending with "done"
 
-#ifdef MOUSESUPPORT
-	textcolor(SCREEN_COLOR_WHITE);
-	cputs("Loading mouse driver....");
-	if (mouse_driver_load()) {
-		cputs("done\r\n");
-	} else {
-		cputs("not available\r\n");
-	}
-#endif
-
+	startup_screen_end();
 	init_bitmap_mode();
 	init_row_tables();
 	init_font_ptr();

@@ -788,6 +788,50 @@ func trimLeadingBlanks(pages [][][]byte) {
 	}
 }
 
+// like paginateRows, with two rules for a story: an empty row is left out at the top of a page, and a heading only
+// stays on a page when the first row of its paragraph fits below it (so a heading is never on the bottom row);
+// otherwise the heading moves to the next page together with its paragraph
+func paginateStoryRows(rows [][]byte, heading []bool, firstCap, restCap int) [][][]byte {
+	if firstCap <= 0 {
+		return nil
+	}
+	var pages [][][]byte
+	var current [][]byte
+	left := firstCap
+	flush := func() {
+		pages = append(pages, current)
+		current = nil
+		left = restCap
+	}
+	for i := 0; i < len(rows); i++ {
+		if len(current) == 0 && len(pages) > 0 && isBlankTeletextRow(rows[i]) {
+			continue // no empty row at the top of a continuation page
+		}
+		if heading[i] && (i == 0 || !heading[i-1]) {
+			// the rows of this heading, plus the first row of its paragraph
+			need := 0
+			for i+need < len(rows) && heading[i+need] {
+				need++
+			}
+			if i+need < len(rows) && !isBlankTeletextRow(rows[i+need]) {
+				need++
+			}
+			if need > left && len(current) > 0 {
+				flush()
+			}
+		}
+		if left <= 0 {
+			flush()
+		}
+		current = append(current, rows[i])
+		left--
+	}
+	if len(current) > 0 || len(pages) == 0 {
+		pages = append(pages, current)
+	}
+	return pages
+}
+
 // like paginateRows but keeps each group's rows together: if a group doesn't fit in whatever's left of the current
 // page, the whole group moves to the next page rather than being split across the two.
 func paginateGroups(groups [][][]byte, firstCap, restCap int) [][][]byte {
@@ -1143,23 +1187,27 @@ func renderStoryPage(cat *nosNewsCategory, a *nosNewsArticle, sub int) []byte {
 		return rows
 	}
 
-	// Each group stays together on one subpage (paginateGroups only splits a group across subpages as a last
-	// resort). A <heading> paragraph is grouped with the paragraph right after it.
-	groups := [][][]byte{headlineRows}
-	for i := 0; i < len(a.paragraphs); i++ {
-		p := a.paragraphs[i]
-		group := append(buildParaRows(p), blankTeletextRow())
-		if p.heading && i+1 < len(a.paragraphs) {
-			i++
-			group = append(group, buildParaRows(a.paragraphs[i])...)
-			group = append(group, blankTeletextRow())
+	// One stream of rows: the headline, then every paragraph followed by an empty row. A <heading> has no empty row
+	// after it, so it sits right above its paragraph. A paragraph may continue on the next subpage (paginateStoryRows).
+	rows := append([][]byte{}, headlineRows...)
+	var heading []bool // heading[i]: rows[i] is a row of a <heading>
+	for range headlineRows {
+		heading = append(heading, false)
+	}
+	for _, p := range a.paragraphs {
+		for _, row := range buildParaRows(p) {
+			rows = append(rows, row)
+			heading = append(heading, p.heading)
 		}
-		groups = append(groups, group)
+		if !p.heading {
+			rows = append(rows, blankTeletextRow())
+			heading = append(heading, false)
+		}
 	}
 
 	firstCap := contentEnd - hRow // page 1 starts at the headline row
 	restCap := contentEnd - dtRow // continuation pages reuse the datetime row's slot too
-	pages := paginateGroups(groups, firstCap, restCap)
+	pages := paginateStoryRows(rows, heading, firstCap, restCap)
 	trimLeadingBlanks(pages)
 	if len(pages) == 0 {
 		pages = [][][]byte{{}}

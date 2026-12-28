@@ -198,6 +198,7 @@ static void settings_screen(void) {
 	char c;
 	unsigned char k;
 
+	startup_screen_plain();	// whole screen in text mode: no logo, no raster split
 	clrscr();
 	POKEW(0xD020, 0x00);
 	gotoxy(7,0);

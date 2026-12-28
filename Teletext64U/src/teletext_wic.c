@@ -211,24 +211,30 @@ static void wic64_enter_portal(void) {
 #pragma code-name (push, "OVLCODE")
 #pragma rodata-name (push, "OVLRODATA")
 #endif
-bool wic64_present(void) {
+// Step "WiC64 found": five attempts, half a second apart; stops with an error if there is no WiC64
+void wic64_present(void) {
 	unsigned char attempt;
 	unsigned long t;
 
-	textcolor(SCREEN_COLOR_WHITE);
-	cputs("WiC64: ");
+	step_begin();
+	cputs("Looking for WiC64");
 	for (attempt = 0; attempt < 5; attempt++) {
 		if (wic64_detect()) {
-			textcolor(SCREEN_COLOR_YELLOW);
-			cputs("OK\r\n");
-			return true;
+			step_retext();
+			step_value("WiC64");
+			cputs(" found");
+			step_ok();
+			return;
 		}
-		cputs(".");
+		cputc('.');
 		t = get_jiffies();
 		while ((get_jiffies() - t) < 30); // wait 0.5 sec.
 	}
-	cputs("not detected\r\n");
-	return false;
+	step_retext();
+	cputs("No ");
+	step_value("WiC64");
+	cputs(" found");
+	step_fail("Is the WiC64 plugged in?");
 }
 #ifndef DISK_CONFIG
 #pragma rodata-name (pop)
@@ -337,11 +343,36 @@ static void wic64_startup_config(void) {
 		unsigned char dev = PEEK(186);
 		cbm_device = (dev >= 8 && dev <= 11) ? dev : 8;
 	}
-	if (!config_load()) {
-		cputs("No config found; run config util\r\n");
-		exit(0);
+	config_load();		// step "Config loaded from disk"
+
+	// step "Connected to <server>": a small request to the server of the config (one byte back)
+	{
+		char url[64];
+		char numstr[6];
+
+		step_begin();
+		cputs("Connecting to ");
+		print_server();
+		strcpy(url, "http://");
+		strcat(url, host);
+		if (config.port != 80) {
+			strcat(url, ":");
+			strcat(url, utoa(config.port, numstr, 10));
+		}
+		strcat(url, "/ud/000000000000/r");
+		petscii_to_ascii(url);
+		if (wic64_http_get(url, response_buf, WIC64_RESP_MAX) != 1 || wic64_status != WIC64_SUCCESS) {
+			step_retext();
+			cputs("No answer from ");
+			print_server();
+			step_fail("Server unreachable: run config");
+		}
+		step_retext();
+		cputs("Connected to ");
+		print_server();
+		step_ok();
 	}
-	//show_wait_bar(4);
+	startup_start_page();
 #else
 #if !defined(WUD_TEST)
 	unsigned char wud_status;
@@ -351,12 +382,14 @@ static void wic64_startup_config(void) {
 	// skip login/load and go straight to the config screen
 	settings_screen();
 #else
-	gotoxy(0,9);
+	// step "Connected to petsciiproxy.nl": the MAC-address of the WiC64 is the id of the user's config
+	step_begin();
+	cputs("Connecting to ");
+	step_value(PETSCIIPROXY);
 	if (!wic64_get_mac(WUD_MAC)) {
-		textcolor(SCREEN_COLOR_RED);
-		cputs("Error reading MAC-address\r\n");
-		delay_jiffies(255);
-		exit(0);
+		step_retext();
+		cputs("Could not read the MAC-address");
+		step_fail("Update the WiC64 firmware");
 	}
 
 	// Convert MAC-address to lowercase
@@ -395,66 +428,30 @@ static void wic64_startup_config(void) {
 		strcpy(suf, "/s/0000000000000000"); petscii_to_ascii(suf); strcat(WUD_URL_S, suf);
 	}
 
-	textcolor(SCREEN_COLOR_WHITE);
-	cputs("Connecting to " PETSCIIPROXY "...");
 	wud_status = wud_load();
+	step_retext();
+	if (wud_status == 0xFF) {
+		cputs("No answer from ");
+		step_value(PETSCIIPROXY);
+		step_fail("Server unreachable, try later");
+	}
+	cputs("Connected to ");
+	step_value(PETSCIIPROXY);
+	step_ok();
+
+	// step "Config loaded from server", or the settings screen for a first-time user
+	step_begin();
 	if (wud_status == 0x00) {
-		cputs("ok\r\n\n");
-		config_show();
-		{
-			unsigned char secs;
-			bool go_settings = false;
-			bool just_go_on_with_it = false;
-			textcolor(SCREEN_COLOR_WHITE);
-			gotoxy(0,17);
-			cputs("(or press cursor right to continue)");
-			for (secs = 10; secs > 0 && !(go_settings || just_go_on_with_it); --secs) {
-				unsigned long t;
-				gotoxy(0,16);
-				textcolor(SCREEN_COLOR_WHITE);
-				cputs("Press ");
-				textcolor(SCREEN_COLOR_YELLOW);
-				cputs("F2");
-				textcolor(SCREEN_COLOR_WHITE);
-				{
-					char secsbuf[4];
-					cputs(" to change config (");
-					cputs(utoa(secs, secsbuf, 10));
-					cputs(") ");
-				}
-				t = get_jiffies();
-				while ((get_jiffies() - t) < JIFFIES_PER_SECOND) {
-					if (kbhit()) {
-						unsigned char k = cgetc();
-						if (k == KEY_F2) { go_settings = true; break; }
-						if (k == KEY_CRSR_RIGHT) { just_go_on_with_it = true; break; }
-					}
-				}
-			}
-			if (go_settings) {
-				settings_screen();
-				// start at the top of a clear screen: cputs() does not scroll, so a new line after row 24 would
-				// put the next messages ("Loading fonts...") outside the screen memory
-				clrscr();
-				POKEW(0xD020, 0x00);
-				gotoxy(0,0);
-				textcolor(SCREEN_COLOR_WHITE);
-				cputs("Saving settings to server...");
-				if (!wud_save()) {
-					textcolor(SCREEN_COLOR_RED);
-					cputs("failed!\r\n");
-					delay_jiffies(30);
-				} else {
-					cputs("done\r\n");
-					delay_jiffies(30);
-				}
-			} else {
-				cputs("\r\n\n\n");
-			}
+		cputs("Config loaded from server");
+		step_ok();
+		startup_start_page();
+		if (startup_f2_countdown()) {
+			settings_screen();
+			startup_settings_done(wud_save());
 		}
 	} else {
-		textcolor(SCREEN_COLOR_YELLOW);
-		cputs("not found\r\n"); // user preferences
+		cputs("No config on server yet");
+		step_warn();
 		delay_jiffies(60);
 
 		// set defaults
@@ -464,19 +461,7 @@ static void wic64_startup_config(void) {
 		config.startpage = 101;
 
 		settings_screen();
-		clrscr();
-		POKEW(0xD020, 0x00);
-		gotoxy(0,0);
-		textcolor(SCREEN_COLOR_WHITE);
-		cputs("Saving settings to server...");
-		if (!wud_save()) {
-			textcolor(SCREEN_COLOR_RED);
-			cputs("failed!\r\n");
-			delay_jiffies(30);
-		} else {
-			cputs("done\r\n");
-			delay_jiffies(30);
-		}
+		startup_settings_done(wud_save());
 	}
 #endif // WUD_TEST
 	strcpy(host, "PETSCIIPROXY.NL");
@@ -500,39 +485,23 @@ void main(void) {
 	}
 #endif
 
-	welcome_screen();
-	gotoxy(0,7);
-	if (!wic64_present()) exit(0);
-	show_F8_for_help();
+	// IRQs stay on during WiC64 transfers while the start-up screen is shown
+	wic64_keep_irq = 1;
 
+	welcome_screen();
+	startup_cpu_step(false);
+	wic64_present();
 	wic64_startup_config();
 
 	station_index = config.station;
 	currentPageNumber = config.startpage;
 
-	textcolor(SCREEN_COLOR_WHITE);
-	cputs("Loading fonts...");
-	if (!load_fonts_at_startup()) {
-		cputs("Failed to load fonts\r\n");
-		exit(0);
-	}
-	apply_language(stations[station_index].lang);
-	cputs("done\r\n");
+	startup_load_fonts_and_mouse();	// one row: "Loading...<name>", ending with "done"
 
-#ifdef MOUSESUPPORT
-	textcolor(SCREEN_COLOR_WHITE);
-	cputs("Loading mouse driver....");
-	if (mouse_driver_load()) {
-		cputs("done\r\n");
-	} else {
-		cputs("not available\r\n");
-	}
+#ifndef WIC64_IRQ_TEST
+	wic64_keep_irq = 0;	// page loading: IRQs off during transfers, as before
 #endif
-
-#ifdef DISK_CONFIG
-	show_wait_bar(4);
-#endif
-
+	startup_screen_end();
 	init_bitmap_mode();
 	init_row_tables();
 	init_font_ptr();

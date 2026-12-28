@@ -4,35 +4,42 @@
 rm -rf target/
 mkdir target
 
+# start-up logo: Koala picture -> characters, map and colours (tools/kla2logo.go)
+if command -v go >/dev/null; then
+	go run tools/kla2logo.go images/teletext64u-logo.kla src/startup_logo.inc charset/startup.bin || exit 1
+else
+	echo "go not found: using the existing src/startup_logo.inc"
+fi
+
 cd src
 
 echo cl1: UCI+WIC
-cl65 -O -t c64 -DTARGET_DEV -C ../teletext64.cfg -m teletext64ultimate.map \
-	lib/ultimate_lib_small.c teletext_uci.c txtlib.c copy8.s blit_row.s blit_fill.s print_page.s toggle_conceal.s toggle_flash.s heap_start.s mouse_cb.s lib/uii_accept.s \
+cl65 -O -t c64 -DTARGET_DEV -C ../teletext64-wic64.cfg -m teletext64ultimate.map \
+	lib/ultimate_lib_small.c teletext_uci.c txtlib.c copy8.s blit_row.s blit_fill.s print_page.s toggle_conceal.s toggle_flash.s heap_start.s mouse_cb.s startup_screen.s lib/uii_accept.s \
 	lib/uii_readstatus.s lib/uii_readdata.s lib/uii_settarget.s -o ../target/teletext64u.prg
 
 echo cl1a: UCI stand alone
 cl65 -O -t c64 -DTARGET_DEV -C ../teletext64-wic64.cfg -m teletext64uci.map -DUCI_STANDALONE -DWIC64_OVERLAY \
-	lib/ultimate_lib_small.c teletext_uci.c station_picker.c txtlib.c copy8.s blit_row.s blit_fill.s print_page.s toggle_conceal.s toggle_flash.s heap_start.s mouse_cb.s lib/uii_accept.s \
+	lib/ultimate_lib_small.c teletext_uci.c station_picker.c txtlib.c copy8.s blit_row.s blit_fill.s print_page.s toggle_conceal.s toggle_flash.s heap_start.s mouse_cb.s startup_screen.s lib/uii_accept.s \
 	lib/uii_readstatus.s lib/uii_readdata.s lib/uii_settarget.s -o ../target/teletext64-uci.prg
 
 cl65 -O -t c64 -DTARGET_DEV -C ../teletext64-wic64.cfg -m teletext64wic64.map -DWIC64_OVERLAY \
 	teletext_wic.c station_picker.c txtlib.c process_page_bytes.s \
-	copy8.s blit_row.s blit_fill.s print_page.s toggle_conceal.s toggle_flash.s heap_start.s mouse_cb.s \
+	copy8.s blit_row.s blit_fill.s print_page.s toggle_conceal.s toggle_flash.s heap_start.s mouse_cb.s startup_screen.s \
 	wiclib/wic64.s \
 	 -o ../target/teletext64-wic64.prg
 
-cl65 -O -t c64 -DTARGET_DEV -C ../teletext64.cfg -m teletext64wic64-disk.map \
+cl65 -O -t c64 -DTARGET_DEV -C ../teletext64-wic64.cfg -m teletext64wic64-disk.map \
 	-DDISK_CONFIG \
 	teletext_wic.c txtlib.c process_page_bytes.s \
-	copy8.s blit_row.s blit_fill.s print_page.s toggle_conceal.s toggle_flash.s heap_start.s mouse_cb.s \
+	copy8.s blit_row.s blit_fill.s print_page.s toggle_conceal.s toggle_flash.s heap_start.s mouse_cb.s startup_screen.s \
 	wiclib/wic64.s \
 	 -o ../target/teletext64-wic64-disk.prg
 
 echo cl1b: Meatloaf
 cl65 -O -t c64 -DTARGET_DEV -C ../teletext64-wic64.cfg -m teletext64mlf.map -DWIC64_OVERLAY \
 	teletext_mlf.c station_picker.c txtlib.c process_page_bytes.s \
-	copy8.s blit_row.s blit_fill.s toggle_conceal.s toggle_flash.s heap_start.s mouse_cb.s \
+	copy8.s blit_row.s blit_fill.s toggle_conceal.s toggle_flash.s heap_start.s mouse_cb.s startup_screen.s \
 	 -o ../target/teletext64-mlf.prg
 
 echo cl2: config
@@ -71,3 +78,9 @@ rm -f teletext64-wic64-disk.prg
 ../../ScanPack/ScanPack-macos-arm64 -t teletext64-mlf.prg teletext64-mlf.prg
 
 cd ..
+
+# optional: run an edition on the C64 Ultimate right after the build, e.g. ./build-all-dev.sh uci
+# (editions and settings: see run-on-c64u.sh)
+if [ -n "$1" ]; then
+	./run-on-c64u.sh "$1"
+fi

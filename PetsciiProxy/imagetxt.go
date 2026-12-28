@@ -632,6 +632,14 @@ func (p *imgTxtProfile) encodeRowWith(cells []imgTxtCell, useHold bool) []byte {
 			e.nbAt = i + 1
 			e.free = e.free[:0]
 			i++
+		// a black cell, directly followed by a character that needs a colour code, with a free cell before the black cell? See blackThenChar
+		case u == 0 && e.blackThenChar(cells, i) != 0:
+			code := e.colourCode(e.blackThenChar(cells, i), cells[i+1].kind == imgCellMosaic)
+			e.out[e.free[len(e.free)-1]] = code // the colour code in the free cell before the black cell
+			e.apply(code)
+			e.out[i] = TCC_BLACK_BACKGROUND
+			e.bg = 0
+			e.free = e.free[:0]
 		// black?
 		case u == 0:
 			e.out[i] = TCC_BLACK_BACKGROUND
@@ -643,6 +651,8 @@ func (p *imgTxtProfile) encodeRowWith(cells []imgTxtCell, useHold bool) []byte {
 			e.out[i] = TCC_NEW_BACKGROUND
 			e.fg, e.bg = u, u
 			e.free = e.free[:0]
+		// no free cell, directly after a mosaic graphic? Then Hold Mosaics can show the graphic on the code cells (see holdBackgroundChange)
+		case u != 0 && e.holdBackgroundChange(i, u):
 		// // no free cell, but next one has the same colour?
 		case i+1 < len(cells) && cells[i+1].kind == imgCellSolid && cells[i+1].bg == u:
 			// colour code here, New Background there
@@ -669,6 +679,44 @@ func (e *imgTxtEncoder) blackThenRun(cells []imgTxtCell, i int) bool {
 	next := cells[i+1]
 	v := next.bg
 	return next.kind == imgCellSolid && v != 0 && v != e.fg && !imgTxtSolidIsMosaic(cells, i+1, v, 0)
+}
+
+// tells if black cell i is followed directly by a character (text, or a contiguous mosaic) on black that needs another colour, and if
+// there is a free cell before i for its colour code. Black Background doesn't change the foreground, so the colour code can go in that
+// free cell (it shows a space in the current background, like before), Black Background in cell i, and the character keeps its own cell.
+// Returns the colour for that code, or 0 (no). A contiguous mosaic can be drawn either way round: a black mosaic on blue is the same as
+// a blue mosaic on black (put turns it round).
+// Only in the second pass (useHold), so encodeRow keeps it only for rows it makes better.
+// Example: RAI 300, rows with text: cyan box, a black cell, then the thin blue frame edge (35):
+// ... 20 14 1C 35  instead of  ... 20 20 1C 14 (the frame edge lost)
+func (e *imgTxtEncoder) blackThenChar(cells []imgTxtCell, i int) byte {
+	if !e.useHold || len(e.free) == 0 || e.free[len(e.free)-1] <= e.nbAt || i+1 >= len(cells) || e.dh {
+		return 0
+	}
+	next := cells[i+1]
+	if next.dh {
+		return 0
+	}
+	switch next.kind {
+	case imgCellMosaic:
+		colour := next.fg
+		if next.bg != 0 {
+			if next.fg != 0 {
+				return 0 // no black side
+			}
+			colour = next.bg
+		}
+		if colour == 0 || e.sep || (colour == e.fg && e.mosaic) {
+			return 0
+		}
+		return colour
+	case imgCellText:
+		if next.bg != 0 || next.fg == 0 || (next.fg == e.fg && !e.mosaic) {
+			return 0
+		}
+		return next.fg
+	}
+	return 0
 }
 
 // tells if a run of solid cells in colour u is followed by text on that colour. Then the run is the start of that background, and is
@@ -896,6 +944,46 @@ func (e *imgTxtEncoder) holdColourChange(i int, c imgTxtCell, codes imgTxtCodes)
 	e.out[i-1] = codes.fg[0]
 	e.apply(codes.fg[0])
 	e.out[i] = imgTxtMosaicChar(c.ch)
+	e.free = e.free[:0]
+	return true
+}
+
+// like holdColourChange, for a new background directly after a mosaic graphic with no free cell in between: the colour code of the new
+// background takes the place of the last mosaic character and New Background the first cell of the new colour. With Hold Mosaics on,
+// the colour code cell still shows that mosaic character (the one before it is the same), in the colour before the code; the New
+// Background cell shows it in the new colour on the new colour: a solid cell, as it should be. Hold Mosaics (if not on yet) goes on an
+// earlier cell of the graphic that repeats the character before it, so it shows the same character too.
+// Example: CT 100B, row 19: the shadow below the red box (7C 7C), then the blue box with "Panorama... 680":
+// ... 7C 14 1D 07 Panorama  instead of  ... 7C 7C 14 1D 17 07 norama (a black cell, and "Pa" lost)
+func (e *imgTxtEncoder) holdBackgroundChange(i int, u byte) bool {
+	if !e.useHold || !e.mosaic || e.dh || u == e.fg || len(e.free) > 0 || i < 3 {
+		return false
+	}
+	m := e.out[i-1]
+	if m == ' ' || !imgTxtIsMosaicByte(m) || e.out[i-2] != m {
+		return false
+	}
+	if !e.hold {
+		// an earlier cell in the same graphic that repeats the character before it
+		q := -1
+		for k := i - 2; k >= 1 && imgTxtIsMosaicByte(e.out[k]) && imgTxtIsMosaicByte(e.out[k-1]); k-- {
+			if e.out[k] == e.out[k-1] && e.out[k] != ' ' {
+				q = k
+				break
+			}
+		}
+		if q < 0 {
+			return false
+		}
+		e.out[q] = TCC_HOLD_MOSAICS
+		e.hold = true
+	}
+	code := e.colourCode(u, true)
+	e.out[i-1] = code
+	e.apply(code)
+	e.out[i] = TCC_NEW_BACKGROUND
+	e.apply(TCC_NEW_BACKGROUND)
+	e.nbAt = i
 	e.free = e.free[:0]
 	return true
 }

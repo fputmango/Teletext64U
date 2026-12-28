@@ -124,7 +124,6 @@ const char * const font_filenames[4][2] = {
 	{ "teletext-mosaic.bin",					"teletext-mosaic.bin" },
 };
 
-// New feature introduced in R2.10.0
 // G2 banks: station specific G2 fonts that replace the default G2 while a station that uses them is selected
 // The bank of a station is Station.g2_bank (see TXT_G2_xxx in txtlib.h)
 // 0 is the default G2 (font_filenames above, used in releases up to 2.9.0)
@@ -153,16 +152,23 @@ extern bool fetch_font_file(FontFileKind kind, bool thin, unsigned char *dest, u
 static bool fetch_g2_bank(bool thin);	// defined below, because it needs station_index
 
 // These need to be loaded when swapping fonts
+static void startup_loading(const char *what);	// defined below: the loading row of the start-up screen (only then)
+
 bool load_font_set(bool thin) {
+	startup_loading("text font");
 	if (!fetch_font_file(FONT_FILE_TEXT, thin, FONT_TEXT_BOLD, FONT_SIZE_1K)) return false;
+	startup_loading("G2 font");
 	if (!fetch_g2_bank(thin)) return false;
+	startup_loading("language table");
 	if (!fetch_font_file(FONT_FILE_LANG, thin, FONT_LANG_TABLE, FONT_SIZE_LANG)) return false;
 	return true;
 }
 
 // mosaic font is loading one time at startup only and stays the same with each font toggle
 bool load_fonts_at_startup(void) {
-	return load_font_set(false) && fetch_font_file(FONT_FILE_MOSAIC, false, FONT_MOSAIC, FONT_SIZE_1K);
+	if (!load_font_set(false)) return false;
+	startup_loading("mosaic font");
+	return fetch_font_file(FONT_FILE_MOSAIC, false, FONT_MOSAIC, FONT_SIZE_1K);
 }
 
 // Lookup tables pre-calculated at init for performance
@@ -348,103 +354,293 @@ void ascii_to_petscii(char *p) {
 	}
 }
 
-void welcome_screen(void) {
-	clrscr();
-	POKEW(0xD020, 0x00);
-	textcolor(SCREEN_COLOR_CYAN);
-	cputs("      *** Teletext 64 Ultimate ***");
-#if defined(WIC64VERSION)
-	gotoxy(5,2);
-	cputs("Version ");
-	cputs(TELETEXT64_VERSION);
-	cputs(" - ");
-	cputs(WIC64VERSION);
-#elif defined(MLFVERSION)
-	gotoxy(4,2);
-	cputs("Version ");
-	cputs(TELETEXT64_VERSION);
-	cputs(" - ");
-	cputs(MLFVERSION);
-#elif defined(UCI_STANDALONE)
-	gotoxy(6,2);
-	cputs("Version ");
-	cputs(TELETEXT64_VERSION);
-	cputs(" - ");
-	cputs(UCIEDITION);
-#else
-	gotoxy(13,2);
-	cputs("Version ");
-//	gotoxy(21,2);
-	cputs(TELETEXT64_VERSION);
+// ---------------------------------------------------------------------------------------------------------
+// Graphic start-up screen (startup_screen.s):
+// - logo in rows 0-7 (images/teletext64u-logo.kla)
+// - followed by start-up items per row with an indicator
+// - at the bottom a blue rect with some info
+// ---------------------------------------------------------------------------------------------------------
+#define STARTUP_ROW					9		// for the first startup item
+#define STARTUP_LAST_ROW		18
+#define STARTUP_BOX_ROW			21	// first of the three text rows in the box (= BOX_TEXT_ROW in startup_screen.s)
+#define STARTUP_MSG_ROW			23	// last text row in the box: the F8 hint or an error message
+#define STARTUP_BOX_X				1		// first column inside the box
+#define STARTUP_BOX_WIDTH		38	// columns inside the box
+#define STARTUP_EXIT_ROW		21	// cursor row for BASIC's READY after an error (see ss_exit in startup_screen.s)
+
+#define STARTUP_SCREEN			0xA000	// the start-up screen (startup_screen.s: SS_SCREEN)
+#define STARTUP_COLOUR			0xD800
+
+// the symbols of the steps: screen codes in charset/startup.bin
+#define SYM_OK		39		// green check mark
+#define SYM_FAIL	64		// red cross
+#define SYM_BUSY	100		// white open circle
+#define SYM_WARN	0			// yellow exclamation mark
+
+// the stand-alone editions have the F2 settings screen and keep their config on the server
+#if (defined(WIC64VERSION) && !defined(DISK_CONFIG)) || defined(MLFVERSION) || defined(UCI_STANDALONE)
+#define STARTUP_STANDALONE
 #endif
-	textcolor(SCREEN_COLOR_GRAY_2);
-	gotoxy(3,4);
-	textcolor(SCREEN_COLOR_GREEN);
-	cputs("Developed by Frank Putman in 2026");
-	gotoxy(4,5);
-	textcolor(SCREEN_COLOR_GRAY_3);
-	cputs("github.com/fputmango/Teletext64U");
+
+void startup_screen_init(void);		// once at the start: sets everything up and draws the screen
+void startup_screen_show(void);		// clears the screen and draws the logo and the empty box again
+void startup_screen_plain(void);	// whole screen in text mode, for the settings screen
+void startup_screen_end(void);		// just before init_bitmap_mode()
+unsigned long get_jiffies(void);		// defined below
+
+// --- steps (main memory: also used while the fonts are loaded into the overlay area) ---
+static unsigned char step_row;
+
+static void step_symbol(unsigned char sym, unsigned char colour) {
+	unsigned int o = step_row * 40;
+
+	POKE(STARTUP_SCREEN + o, sym);
+	POKE(STARTUP_COLOUR + o, colour);
 }
 
-void show_F8_for_help(void) {
-	gotoxy(0,23);
+// a new step in the current row: the busy symbol, the cursor at column 2 in white for its text
+void step_begin(void) {
+	step_row = wherey();
+	step_symbol(SYM_BUSY, SCREEN_COLOR_WHITE);
+	gotoxy(2, step_row);
 	textcolor(SCREEN_COLOR_WHITE);
-	cputs("Press ");
-	textcolor(SCREEN_COLOR_YELLOW);
-	cputs("F8");
-	textcolor(SCREEN_COLOR_WHITE);
-	cputs(" for help in teletext screen");
-	gotoxy(0,7);
 }
 
-void config_show(void) {
-	char *p = host;
-	char temp[6];
-
+// replace the text of the step (e.g. "Looking for WiC64" by "WiC64 found"); the cursor at column 2
+void step_retext(void) {
+	gotoxy(2, step_row);
+	cclear(38);
+	gotoxy(2, step_row);
 	textcolor(SCREEN_COLOR_WHITE);
-	cputs("Auto refresh: ");
-	textcolor(SCREEN_COLOR_YELLOW);
-	cputs(utoa(config.refreshtime, temp, 10)); cputs("\r\n");
-	textcolor(SCREEN_COLOR_WHITE);
-	cputs("Cycle time  : ");
-	textcolor(SCREEN_COLOR_YELLOW);
-	cputs(utoa(config.cycletime, temp, 10)); cputs("\r\n");
-	textcolor(SCREEN_COLOR_WHITE);
-	cputs("Station     : ");
-	textcolor(SCREEN_COLOR_YELLOW);
-	cputs(stations[config.station].url_name); cputs("\r\n");
-	textcolor(SCREEN_COLOR_WHITE);
-	cputs("Start page  : ");
-	textcolor(SCREEN_COLOR_YELLOW);
-	cputs(utoa(config.startpage, temp, 10)); cputs("\r\n\n");
 }
+
+// a value in the text of a step: yellow, then white again
+void step_value(const char *s) {
+	textcolor(SCREEN_COLOR_YELLOW);
+	cputs(s);
+	textcolor(SCREEN_COLOR_WHITE);
+}
+
+static void step_done(unsigned char sym, unsigned char colour) {
+	step_symbol(sym, colour);
+	gotoxy(0, step_row + 1);
+}
+
+void step_ok(void) {
+	step_done(SYM_OK, SCREEN_COLOR_GREEN);
+}
+
+void step_warn(void) {
+	step_done(SYM_WARN, SCREEN_COLOR_YELLOW);
+}
+
+// the step failed: a red cross, the message in the box (red cross, white text), back to BASIC. The exit
+// handler in startup_screen.s copies the story and this message to the normal screen.
+void step_fail(const char *msg) {
+	unsigned char x = STARTUP_BOX_X + (STARTUP_BOX_WIDTH - 2 - strlen(msg)) / 2;
+
+	step_symbol(SYM_FAIL, SCREEN_COLOR_RED);
+	gotoxy(STARTUP_BOX_X, STARTUP_MSG_ROW);
+	cclear(STARTUP_BOX_WIDTH);
+	POKE(STARTUP_SCREEN + STARTUP_MSG_ROW * 40 + x, SYM_FAIL);
+	POKE(STARTUP_COLOUR + STARTUP_MSG_ROW * 40 + x, SCREEN_COLOR_RED);
+	gotoxy(x + 2, STARTUP_MSG_ROW);
+	textcolor(SCREEN_COLOR_WHITE);
+	cputs(msg);
+	gotoxy(0, STARTUP_EXIT_ROW);
+	exit(0);
+}
+
+#if defined(WIC64VERSION)
+#define STARTUP_EDITION " - " WIC64VERSION
+#elif defined(MLFVERSION)
+#define STARTUP_EDITION " - " MLFVERSION
+#elif defined(UCI_STANDALONE)
+#define STARTUP_EDITION " - " UCIEDITION
+#else
+#define STARTUP_EDITION ""
+#endif
+
+// --- start-up only: in the overlay (arrays, because string literals would go to the main RODATA) ---
+#pragma code-name (push, "OVLCODE")
+#pragma rodata-name (push, "OVLRODATA")
+static const char ss_version[] = "Version " TELETEXT64_VERSION STARTUP_EDITION;
+static const char ss_developer[] = "Developed by Frank Putman in 2026";
+static const char ss_press[] = "Press ";
+static const char ss_f8[] = "F8";
+static const char ss_f8_help[] = " for help in teletext screen";
+static const char ss_cpu[] = "CPU speed set to ";
+static const char ss_40mhz[] = "40 MHz";
+static const char ss_turbo_off[] = "Turbo off: in the menu, ";
+static const char ss_turbo_boost[] = "TURBO BOOST";
+static const char ss_turbo_ctrl[] = "Turbo Control: ";
+static const char ss_turbo_regs[] = "... Turbo Registers";	// "U64 ..." or "C64U ...", per product
+static const char ss_start_page[] = "Start page: ";
+
+static void box_centred(unsigned char row, const char *s, unsigned char colour) {
+	gotoxy(STARTUP_BOX_X + (STARTUP_BOX_WIDTH - strlen(s)) / 2, row);
+	textcolor(colour);
+	cputs(s);
+}
+
+// the texts in the box; the cursor ends at the first row of the story
+static void startup_screen_text(void) {
+	box_centred(STARTUP_BOX_ROW, ss_version, SCREEN_COLOR_WHITE);
+	box_centred(STARTUP_BOX_ROW + 1, ss_developer, SCREEN_COLOR_GREEN);
+	gotoxy(STARTUP_BOX_X + (STARTUP_BOX_WIDTH - 36) / 2, STARTUP_MSG_ROW);
+	textcolor(SCREEN_COLOR_WHITE);
+	cputs(ss_press);
+	textcolor(SCREEN_COLOR_YELLOW);
+	cputs(ss_f8);
+	textcolor(SCREEN_COLOR_WHITE);
+	cputs(ss_f8_help);
+	gotoxy(0, STARTUP_ROW);
+}
+
+// after the settings screen: the start-up screen again, cursor at the first row of the story
+void startup_screen_redraw(void) {
+	startup_screen_show();
+	startup_screen_text();
+}
+
+void welcome_screen(void) {
+	startup_screen_init();
+	startup_screen_text();
+}
+
+// C64U/U64 turbo: with "Turbo Control" set to "C64U Turbo Registers" (or "TurboEnable Bit") in the Ultimate menu,
+// $D031 is a read/write register with the CPU speed (index in bits 0-3); otherwise it reads $FF.
+#define U64_TURBO_CTRL  (*(volatile unsigned char *)0xD031)
+#define U64_SPEED_40MHZ  13		// 40 MHz on every board (index 13 is the same on the U64, Elite II and C64U); near instant pages
+
+// are the turbo registers there? (a value written to $D031 reads back; startup_screen.s)
+unsigned char startup_turbo_present(void);
+
+// Step "CPU speed set to 40 MHz" when the turbo registers are there. Without them: turbo_tip (the UCI editions,
+// which always run on an Ultimate) gives a warning with where to switch them on (two rows); the other editions
+// (which may run on a real C64) show no step.
+void startup_cpu_step(bool turbo_tip) {
+	unsigned char row;
+
+	if (startup_turbo_present()) {
+		U64_TURBO_CTRL = U64_SPEED_40MHZ;
+		step_begin();
+		cputs(ss_cpu);
+		step_value(ss_40mhz);
+		step_ok();
+	} else if (turbo_tip) {
+		step_begin();
+		cputs(ss_turbo_off);
+		step_value(ss_turbo_boost);
+		row = wherey();
+		gotoxy(2, row + 1);
+		cputs(ss_turbo_ctrl);
+		step_value(ss_turbo_regs);
+		step_warn();
+		gotoxy(0, row + 2);
+	}
+}
+
+// "Start page: <station> <page>" (no symbol), then one empty row
+void startup_start_page(void) {
+	unsigned char row = wherey();
+	char buf[6];
+
+	gotoxy(2, row);
+	textcolor(SCREEN_COLOR_WHITE);
+	cputs(ss_start_page);
+	step_value(stations[config.station].url_name);
+	cputc(' ');
+	step_value(utoa(config.startpage, buf, 10));
+	gotoxy(0, row + 2);
+}
+
+#ifdef STARTUP_STANDALONE
+static const char ss_f2[] = "F2";
+static const char ss_f2_text[] = ": change config (";
+static const char ss_crsr[] = "CRSR right: start now";
+static const char ss_saved[] = "Settings saved to server";
+static const char ss_not_saved[] = "Settings not saved on server";
+
+// 10 seconds to press F2 (returns true) or cursor right; then the cursor one empty row below
+bool startup_f2_countdown(void) {
+	unsigned char secs, k, row = wherey();
+	unsigned long t;
+	char buf[4];
+
+	gotoxy(2, row + 1);
+	textcolor(SCREEN_COLOR_WHITE);
+	cputs(ss_crsr);
+	for (secs = 10; secs > 0; --secs) {
+		gotoxy(2, row);
+		step_value(ss_f2);
+		cputs(ss_f2_text);
+		cputs(utoa(secs, buf, 10));
+		cputs(") ");
+		t = get_jiffies();
+		while ((get_jiffies() - t) < JIFFIES_PER_SECOND) {
+			if (!kbhit()) continue;
+			k = cgetc();
+			if (k == KEY_F2) return true;
+			if (k == KEY_CRSR_RIGHT) goto start_now;
+		}
+	}
+start_now:
+	gotoxy(0, row + 3);
+	return false;
+}
+
+// after the settings screen: the start-up screen again, whether the settings were saved, the start page
+void startup_settings_done(bool saved) {
+	startup_screen_redraw();
+	step_begin();
+	if (saved) {
+		cputs(ss_saved);
+		step_ok();
+	} else {
+		cputs(ss_not_saved);
+		step_warn();
+	}
+	startup_start_page();
+}
+#endif
+#pragma rodata-name (pop)
+#pragma code-name (pop)
 
 #if (!defined(WIC64VERSION) || defined(DISK_CONFIG)) && !defined(UCI_STANDALONE) && !defined(MLFVERSION)
-bool config_load(void) {
-	char *p;
+// the server of a disk edition as text: host, and the port unless it is the dedicated server
+void print_server(void) {
 	char temp[6];
-	
-	cputs("Loading config...");
-	if (cbm_open(CBM_LOGICAL_FILE_NUMBER, cbm_device, CBM_SEC_ADDR, CONFIG_FILENAME) != 0) {
-		cputs("failed to open\r\n");
-		return false;
+
+	step_value(host);
+	if (!config.dedicatedserver) {
+		step_value(":");
+		step_value(utoa(config.port, temp, 10));
 	}
-	// a config file of before 2.13 has no translang byte: one byte shorter (translang stays 0)
-	if (cbm_read(CBM_LOGICAL_FILE_NUMBER, &config, sizeof(Config)) < (int)sizeof(Config) - 1) {
-		cbm_close(CBM_LOGICAL_FILE_NUMBER);
-		cputs("read error\r\n");
-		return false;
+}
+
+// Step "Config loaded from disk" (the config file of the config utility); stops with an error if there is none
+void config_load(void) {
+	char *p;
+	bool ok = false;
+
+	step_begin();
+	cputs("Loading config from disk");
+	if (cbm_open(CBM_LOGICAL_FILE_NUMBER, cbm_device, CBM_SEC_ADDR, CONFIG_FILENAME) == 0) {
+		// a config file of before 2.13 has no translang byte: one byte shorter (translang stays 0)
+		ok = cbm_read(CBM_LOGICAL_FILE_NUMBER, &config, sizeof(Config)) >= (int)sizeof(Config) - 1
+			&& config.magic[0] == MAGIC[0] && config.magic[1] == MAGIC[1] && config.magic[2] == MAGIC[2] && config.magic[3] == MAGIC[3];
 	}
 	cbm_close(CBM_LOGICAL_FILE_NUMBER);
-
-	if (config.magic[0] != MAGIC[0] || config.magic[1] != MAGIC[1] || config.magic[2] != MAGIC[2] || config.magic[3] != MAGIC[3]) {
-		return false;
+	step_retext();
+	if (!ok) {
+		cputs("No config on disk (" CONFIG_FILENAME ")");
+		step_fail("Run the config program first");
 	}
+	cputs("Config loaded from disk");
+	step_ok();
 
 	refresh_interval_jiffies = config.refreshtime * JIFFIES_PER_SECOND;
-
-	cputs("done\r\n\n");
-	
 	if (config.dedicatedserver) {
 		strcpy(host, PETSCIIPROXY_HOST);
 		config.port = PETSCIIPROXY_PORT;
@@ -456,20 +652,6 @@ bool config_load(void) {
 		utoa(config.ip[2], p, 10); p += strlen(p); *p++ = '.';
 		utoa(config.ip[3], p, 10);
 	}
-
-	textcolor(SCREEN_COLOR_WHITE);
-	cputs("Server      : ");
-	textcolor(SCREEN_COLOR_YELLOW);
-	cputs(host);
-	if (!config.dedicatedserver) {
-		cputc(':');
-		cputs(utoa(config.port, temp, 10));
-	}
-	cputs("\r\n");
-
-	config_show();
-
-	return true;
 }
 #endif
 
@@ -551,7 +733,7 @@ void init_bitmap_mode(void) {
 	clear_bitmap_screen();
 	*((unsigned char*)0x01) = *((unsigned char*)0x01) & 0xFE;
 	*((unsigned char*)0xDD00) = (*((unsigned char*)0xDD00) & 0xFC) | 0x01;
-	VIC_D011 = VIC_D011 | 0x20;
+	VIC_D011 = VIC_D011 | 0x30;	// bitmap mode, display on (startup_screen_end() switched it off)
 	VIC_D018 = 0x08;
 	VIC_BORDER_COLOR = SCREEN_COLOR_BLACK;
 }
@@ -928,27 +1110,6 @@ static unsigned char menu_run(unsigned char selected) {
 		}
 	}
 }
-
-#if !defined(MLFVERSION) && (!defined(WIC64VERSION) || defined(DISK_CONFIG))
-void show_wait_bar(unsigned char seconds) {
-	static unsigned char number_of_jiffies;
-	unsigned long t;
-	unsigned char x;
-	
-	number_of_jiffies = seconds + ((seconds + 1) >> 1);
-	textcolor(SCREEN_COLOR_GREEN);
-	for (x=0; x<40; x++) {
-		gotoxy(x,24);
-		cputc(164); // horizontal stripe
-	}
-	for (x=0; x<40; x++) {
-		gotoxy(x,24);
-		cputc(32);
-		t = get_jiffies();
-		while ((get_jiffies() - t) < number_of_jiffies) {} // wait to draw next character
-	}
-}
-#endif
 
 // G2 bank character maps: for each slot of a bank the extended ASCII code (https://www.ascii-code.com/) of the character in it, 0 = not mapped
 // '@' is listed as 0xA4: the server sends that code, because 0x40 is another character in the Spanish/Portuguese national option subset
@@ -1866,6 +2027,49 @@ static void mouse_poll(int *currentPageNumber, int *currentSubpageNumber) {
 	mouse_rbtn_was_down = rbtn_down;
 }
 #endif
+
+#define STARTUP_LOADING_X 12		// after the symbol and "Loading..."
+#define STARTUP_END_WAIT	(1*90)	// 90=1.5s; jiffies (1/60 s) the start-up screen stays visible after "done"
+static unsigned char startup_loading_row;	// 0: not at start-up (load_font_set() for a font toggle shows nothing)
+
+static void startup_loading(const char *what) {
+	unsigned char x;
+
+	if (!startup_loading_row) return;
+	gotoxy(STARTUP_LOADING_X, startup_loading_row);
+	step_value(what);
+	x = wherex();
+	cclear(40-x);		// the rest of a longer previous name
+	gotoxy(x, startup_loading_row);	// cursor after the name (cclear() ends on the next row)
+}
+
+void startup_load_fonts_and_mouse(void) {
+	step_begin();
+	startup_loading_row = step_row;
+	cputs("Loading...");
+	if (!load_fonts_at_startup()) {
+		step_fail("Font download failed");	// the row shows the file that failed
+	}
+	apply_language(stations[station_index].lang);
+#ifdef MOUSESUPPORT
+	startup_loading("mouse driver");
+	if (mouse_driver_load()) {
+		startup_loading("done");
+		step_ok();
+	} else {
+		startup_loading("done, no mouse driver");
+		step_warn();
+	}
+#else
+	startup_loading("done");
+	step_ok();
+#endif
+	startup_loading_row = 0;
+	{
+		unsigned long t = get_jiffies();
+		while ((get_jiffies() - t) < STARTUP_END_WAIT) {}
+	}
+}
 
 // Print feature excluded from the Meatloaf edition (for now). Meatloaf itself creates a printer as IEC device #4 which is not working as far as I know
 #ifndef MLFVERSION

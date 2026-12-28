@@ -1,5 +1,16 @@
 # **Teletext64U** changelog
 
+## [3.3.0] - 2026-12-28
+
+### New
+- The startup screen got some love after mainly focussing on teletext features inside Teletext 64 Ultimate itself. It starts in multi colour character mode and is displaying a logo that is based on the logo I made earlier for the User's Guide in teletext format. And the startup process got a nice face lift as well.
+
+### Fixed
+- NOS Nieuws: paragraphs are no longer held together, leading to more text per page and less subpages needed for a story.
+- imagetxt: hold mosaics for a background change right after mosaics (this fixed an issue on CT-TEXT), and the colour code before a single black cell (RAI page 300 frame edge does not have 2 black cell anymore).
+- All editions switch to 40Mhz via turbo registers (C64 Ultimate/Ultimate 64 boards); only the UCI version recommends the user to enable turbo registers if they are disabled.
+
+
 ## [3.2.1] - 2026-12-24
 
 ### Fixed
